@@ -1,0 +1,107 @@
+workflows:
+  ios-release:
+    name: ODOT iOS Release (Signed IPA with Unsigned Fallback)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Run static analysis
+        script: flutter analyze
+      - name: Run Flutter test suite
+        script: flutter test -r expanded
+      - name: Install CocoaPods dependencies
+        script: |
+          flutter precache --ios
+          flutter build ios --config-only --no-codesign
+          cd ios && pod install
+      - name: Build signed IPA or unsigned xcarchive/IPA fallback
+        script: |
+          set -e
+          if [ -n "${CM_PROVISIONING_PROFILE:-}" ] || [ -n "${APP_STORE_CONNECT_ISSUER_ID:-}" ]; then
+            xcode-project use-profiles
+            flutter build ipa --release --export-options-plist=/Users/builder/export_options.plist
+          else
+            flutter build ios --release --no-codesign
+            xcodebuild -workspace ios/Runner.xcworkspace \
+              -scheme Runner \
+              -configuration Release \
+              -sdk iphoneos \
+              -archivePath build/ios/archive/Runner.xcarchive \
+              archive \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGNING_ALLOWED=NO
+            mkdir -p build/ios/ipa/Payload
+            cp -R build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app build/ios/ipa/Payload/
+            (cd build/ios/ipa && zip -qry Runner.ipa Payload)
+            rm -rf build/ios/ipa/Payload
+          fi
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/ios/archive/Runner.xcarchive
+      - build/ios/iphoneos/*.app
+
+  ios-release-unsigned:
+    name: ODOT iOS Release (Unsigned Sideload IPA)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Run static analysis
+        script: flutter analyze
+      - name: Run Flutter test suite
+        script: flutter test -r expanded
+      - name: Install CocoaPods dependencies
+        script: |
+          flutter precache --ios
+          flutter build ios --config-only --no-codesign
+          cd ios && pod install
+      - name: Build unsigned iOS release, xcarchive, and sideload IPA
+        script: |
+          flutter build ios --release --no-codesign
+          xcodebuild -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/ios/archive/Runner.xcarchive \
+            archive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app build/ios/ipa/Payload/
+          (cd build/ios/ipa && zip -qry Runner.ipa Payload)
+          rm -rf build/ios/ipa/Payload
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/ios/archive/Runner.xcarchive
+      - build/ios/iphoneos/*.app
+
+  android-debug:
+    name: ODOT Android Debug
+    max_build_duration: 60
+    instance_type: linux_x2
+    environment:
+      flutter: stable
+      java: 17
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Run static analysis
+        script: flutter analyze
+      - name: Run Flutter test suite
+        script: flutter test -r expanded
+      - name: Build Android debug APK
+        script: flutter build apk --debug
+    artifacts:
+      - build/app/outputs/flutter-apk/app-debug.apk

@@ -1,0 +1,68 @@
+import 'package:flutter/foundation.dart';
+import 'package:odot/core/theme/odot_theme_ext.dart';
+
+/// Domain entity representing an independent workspace profile (e.g. Personal, Work).
+@immutable
+class ProfileModel {
+  const ProfileModel({
+    required this.id,
+    required this.name,
+    required this.themePreset,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String name;
+  final OdotThemePreset themePreset;
+  final DateTime createdAt;
+
+  ProfileModel copyWith({
+    int? id,
+    String? name,
+    OdotThemePreset? themePreset,
+    DateTime? createdAt,
+  }) {
+    return ProfileModel(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      themePreset: themePreset ?? this.themePreset,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+}
+
+/// Persisted global user preferences stored locally in Drift.
+@immutable
+class AppPreferencesModel {
+  const AppPreferencesModel({
+    required this.activeProfileId,
+    required this.fontStyle,
+    this.wallpaperPath,
+    this.quickStartKeyboard = true,
+    this.autoGoLiveOnVoice = false,
+  });
+
+  final int activeProfileId;
+  final OdotFontStyle fontStyle;
+  final String? wallpaperPath;
+  final bool quickStartKeyboard;
+  final bool autoGoLiveOnVoice;
+
+  AppPreferencesModel copyWith({
+    int? activeProfileId,
+    OdotFontStyle? fontStyle,
+    String? wallpaperPath,
+    bool clearWallpaperPath = false,
+    bool? quickStartKeyboard,
+    bool? autoGoLiveOnVoice,
+  }) {
+    return AppPreferencesModel(
+      activeProfileId: activeProfileId ?? this.activeProfileId,
+      fontStyle: fontStyle ?? this.fontStyle,
+      wallpaperPath:
+          clearWallpaperPath ? null : (wallpaperPath ?? this.wallpaperPath),
+      quickStartKeyboard: quickStartKeyboard ?? this.quickStartKeyboard,
+      autoGoLiveOnVoice: autoGoLiveOnVoice ?? this.autoGoLiveOnVoice,
+    );
+  }
+}
