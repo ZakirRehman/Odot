@@ -19,6 +19,11 @@ final activeNoteStreamProvider = StreamProvider<NoteModel?>((ref) {
   return ref.watch(noteRepositoryProvider).watchActiveNote(profile.id);
 });
 
+/// Watches profile IDs that currently have an active `● Live` note.
+final liveProfileIdsStreamProvider = StreamProvider<Set<int>>((ref) {
+  return ref.watch(noteRepositoryProvider).watchLiveProfileIds();
+});
+
 /// Search query for filtering archived/soft-deleted history notes.
 final historySearchQueryProvider = StateProvider<String>((ref) => '');
 

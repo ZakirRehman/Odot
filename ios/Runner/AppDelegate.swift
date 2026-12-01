@@ -1,10 +1,11 @@
 import Flutter
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var voiceChannel: FlutterMethodChannel?
-  private var liveSurfaceBridge: LiveSurfaceBridge?
+  private let liveSurfaceBridge = LiveSurfaceBridge()
   private var backupBridge: BackupBridge?
   private var siriObserver: NSObjectProtocol?
   private var voiceOrbObserver: NSObjectProtocol?
@@ -14,11 +15,18 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    let center = UNUserNotificationCenter.current()
+    center.delegate = self
+    LiveSurfaceBridge.registerNotificationCategory(center: center)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    let center = UNUserNotificationCenter.current()
+    center.delegate = self
+    LiveSurfaceBridge.registerNotificationCategory(center: center)
 
     let messenger = engineBridge.applicationRegistrar.messenger()
     let channel = FlutterMethodChannel(
@@ -38,9 +46,7 @@ import UIKit
     }
     self.voiceChannel = channel
 
-    let liveBridge = LiveSurfaceBridge()
-    liveBridge.attach(to: messenger)
-    self.liveSurfaceBridge = liveBridge
+    liveSurfaceBridge.attach(to: messenger)
 
     let backupBridge = BackupBridge()
     backupBridge.attach(to: messenger)
@@ -127,5 +133,46 @@ import UIKit
       return true
     }
     return super.application(app, open: url, options: options)
+  }
+
+  // MARK: - UNUserNotificationCenterDelegate
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    if LiveSurfaceBridge.isOdotLiveNotification(notification) {
+      if #available(iOS 14.0, *) {
+        completionHandler([.banner, .list])
+      } else {
+        completionHandler([.alert])
+      }
+      return
+    }
+    super.userNotificationCenter(
+      center,
+      willPresent: notification,
+      withCompletionHandler: completionHandler
+    )
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    if LiveSurfaceBridge.isOdotLiveNotification(response.notification) {
+      liveSurfaceBridge.handleNotificationResponse(
+        response,
+        completionHandler: completionHandler
+      )
+      return
+    }
+    super.userNotificationCenter(
+      center,
+      didReceive: response,
+      withCompletionHandler: completionHandler
+    )
   }
 }

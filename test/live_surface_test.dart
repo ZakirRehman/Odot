@@ -71,7 +71,51 @@ void main() {
 
       await service.endLive();
       await service.openNotificationSettings();
+      await service.openAppSettings();
       expect(calls.map((c) => c.method), containsAll(['endLive', 'openNotificationSettings']));
+    });
+
+    test('parses structured shown/mode/permission payload from native LiveSurfaceBridge',
+        () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'startOrUpdateLive') {
+          return <String, dynamic>{
+            'shown': false,
+            'mode': 'notification_fallback',
+            'permission': 'denied',
+            'message': 'Notifications are disabled.',
+          };
+        }
+        return null;
+      });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+
+      final service = LiveSurfaceLockScreenService(
+        capabilities: const DeviceCapabilities.modern(),
+        channel: channel,
+      );
+      addTearDown(service.dispose);
+
+      final note = NoteModel(
+        id: 1,
+        profileId: 1,
+        content: 'Lock screen test',
+        status: NoteStatus.active,
+        isLive: true,
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+
+      final deniedOutcome = await service.startOrUpdateLive(note, requestPermission: true);
+      expect(deniedOutcome.isPermissionDenied, isTrue);
+      expect(deniedOutcome.shown, isFalse);
+      expect(deniedOutcome.mode, 'notification_fallback');
+      expect(deniedOutcome.permission, 'denied');
+      expect(deniedOutcome.message, 'Notifications are disabled.');
     });
 
     test('stopLiveFromNotification invokes listener only when attached', () async {

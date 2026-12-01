@@ -72,6 +72,14 @@ class WebNoteRepository implements NoteRepository {
       _reactive(() => _findActive(profileId));
 
   @override
+  Stream<Set<int>> watchLiveProfileIds() => _reactive(
+        () => _notes
+            .where((n) => n.status == NoteStatus.active && n.isLive)
+            .map((n) => n.profileId)
+            .toSet(),
+      );
+
+  @override
   Stream<List<NoteModel>> watchHistoryNotes(
     int profileId, {
     String query = '',

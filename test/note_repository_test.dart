@@ -159,4 +159,50 @@ void main() {
     expect(lockService.currentLiveNote?.isLive, isTrue);
     expect(widgetService.lastSyncedNote?.isLive, isTrue);
   });
+
+  test(
+      'NoteActionsController resets isLive to false and surfaces settings prompt on permission denied',
+      () async {
+    final lockService = StubLockScreenService(
+      capabilities: const DeviceCapabilities.modern(),
+      nextOutcome: const LiveSurfaceOutcome(
+        status: LiveSurfaceStatus.permissionDenied,
+        permission: 'denied',
+        shown: false,
+        mode: 'notification_fallback',
+        message: 'Enable notifications in Settings to pin Live notes.',
+      ),
+    );
+    final widgetService = StubHomeWidgetService();
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        lockScreenServiceProvider.overrideWithValue(lockService),
+        homeWidgetServiceProvider.overrideWithValue(widgetService),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(profilesStreamProvider.future);
+    await container.read(preferencesStreamProvider.future);
+
+    final actions = container.read(noteActionsProvider);
+    await actions.commitNote('Permission gated note');
+    final result = await actions.toggleLive();
+
+    expect(result?.isLive, isFalse);
+    final active = await repo.getActiveNote(1);
+    expect(active?.isLive, isFalse);
+    expect(lockService.currentLiveNote, isNull);
+
+    final outcome = container.read(liveSurfaceOutcomeProvider);
+    expect(outcome?.isPermissionDenied, isTrue);
+    expect(outcome?.permission, 'denied');
+    expect(outcome?.shown, isFalse);
+    expect(
+      outcome?.message,
+      'Enable notifications in Settings to pin Live notes.',
+    );
+    expect(widgetService.lastSyncedNote?.isLive, isFalse);
+  });
 }

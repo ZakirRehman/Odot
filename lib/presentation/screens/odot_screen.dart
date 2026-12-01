@@ -8,26 +8,21 @@ import 'package:odot/core/theme/glass_surface.dart';
 import 'package:odot/core/theme/odot_palette.dart';
 import 'package:odot/core/theme/odot_theme_ext.dart';
 import 'package:odot/domain/models/note_model.dart';
+import 'package:odot/domain/models/profile_model.dart';
 import 'package:odot/domain/voice/local_stt_service.dart';
 import 'package:odot/platform_bridges/lock_screen_service.dart';
 import 'package:odot/platform_bridges/voice_bridge_service.dart';
 import 'package:odot/presentation/providers/note_providers.dart';
 import 'package:odot/presentation/providers/theme_provider.dart';
 import 'package:odot/presentation/widgets/aurora_backdrop.dart';
-import 'package:odot/presentation/widgets/character_ring.dart';
 import 'package:odot/presentation/widgets/menu_bottom_sheet.dart';
+import 'package:odot/presentation/widgets/odot_fanned_card_deck.dart';
 import 'package:odot/presentation/widgets/odot_logo_mark.dart';
 import 'package:odot/presentation/widgets/onboarding_glass_tour.dart';
 import 'package:odot/presentation/widgets/voice_orb_overlay.dart';
 
-/// Deterministic UI modes of the single-card ODOT focus workflow.
-enum OdotCardMode {
-  /// State 1: Empty / Edit Mode (`Done` pill pinned above keyboard).
-  edit,
-
-  /// State 2: Committed Action Mode (`[Archive | ○ Go Live / ● Live | Trash]`).
-  action,
-}
+export 'package:odot/presentation/widgets/odot_fanned_card_deck.dart'
+    show OdotCardMode;
 
 /// Primary single-card screen implementing ODOT's 3-state interaction flow.
 class OdotMainScreen extends ConsumerStatefulWidget {
@@ -284,8 +279,8 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
         _showGlassToast(
           outcome.message ??
               'Enable notifications in Settings to pin Live notes to your Lock Screen.',
-          actionLabel: 'Settings',
-          onAction: _lockScreenService.openNotificationSettings,
+          actionLabel: 'Open Settings',
+          onAction: _lockScreenService.openAppSettings,
         );
       }
     } finally {
@@ -351,8 +346,8 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
       _showGlassToast(
         outcome.message ??
             'Enable notifications in Settings to pin Live notes to your Lock Screen.',
-        actionLabel: 'Settings',
-        onAction: _lockScreenService.openNotificationSettings,
+        actionLabel: 'Open Settings',
+        onAction: _lockScreenService.openAppSettings,
       );
     }
   }
@@ -436,6 +431,14 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
       );
   }
 
+  void _handleDeckProfileSelected(int profileId) {
+    if (_isDismissing || _isMutating || _mode != OdotCardMode.action) return;
+    unawaited(ref.read(odotHapticsProvider).onProfileSwitch());
+    _draftSaveDebounce?.cancel();
+    _hydratedProfileId = null;
+    unawaited(ref.read(noteActionsProvider).switchProfile(profileId));
+  }
+
   Future<void> _openMenuSheet() async {
     _focusNode.unfocus();
     await OdotMenuSheet.show(
@@ -470,6 +473,8 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     final profiles = ref.watch(profilesStreamProvider).valueOrNull ?? const [];
     final activeProfile = ref.watch(activeProfileProvider);
     final activeNoteAsync = ref.watch(activeNoteStreamProvider);
+    final liveProfileIds =
+        ref.watch(liveProfileIdsStreamProvider).valueOrNull ?? const <int>{};
     final hasCompletedOnboarding =
         ref.watch(hasCompletedOnboardingAsyncProvider) ?? true;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -478,8 +483,6 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
 
     final activeNote = activeNoteAsync.valueOrNull;
     final isLive = activeNote?.isLive ?? false;
-    final showMultiProfileName =
-        profiles.length > 1 || activeProfile.name != 'Personal';
 
     return Stack(
       children: [
@@ -559,41 +562,6 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
                                               color: theme.primaryInk,
                                             ),
                                           ),
-                                          if (showMultiProfileName) ...[
-                                            const SizedBox(width: 6),
-                                            Flexible(
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 8,
-                                                  vertical: 2,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          999),
-                                                  color:
-                                                      theme.buttonFrostTopLeft,
-                                                  border: Border.all(
-                                                    color: theme
-                                                        .buttonBorderTopLeft,
-                                                    width: 0.8,
-                                                  ),
-                                                ),
-                                                child: Text(
-                                                  activeProfile.name,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 11.5,
-                                                    fontWeight: FontWeight.w500,
-                                                    color: theme.secondaryInk,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
                                         ],
                                       ),
                                     ),
@@ -636,6 +604,9 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
                               curve: Curves.easeInOutCubic,
                               opacity: _isDismissing ? 0.0 : 1.0,
                               child: _buildHeroCard(
+                                profiles: profiles,
+                                activeProfile: activeProfile,
+                                liveProfileIds: liveProfileIds,
                                 theme: theme,
                                 caps: caps,
                                 fontStyle: fontStyle,
@@ -704,6 +675,9 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
   }
 
   Widget _buildHeroCard({
+    required List<ProfileModel> profiles,
+    required ProfileModel activeProfile,
+    required Set<int> liveProfileIds,
     required OdotThemeExtension theme,
     required DeviceCapabilities caps,
     required OdotFontStyle fontStyle,
@@ -711,123 +685,23 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
   }) {
     final isFocused = _mode == OdotCardMode.edit && _focusNode.hasFocus;
 
-    final cardBorderColors = isFocused
-        ? [
-            theme.cardFocusBorder,
-            OdotGlassPalette.orchidMagenta.withValues(alpha: 0.42),
-          ]
-        : [
-            theme.cardBorderTopLeft,
-            theme.cardBorderBottomRight,
-          ];
-
-    final textStyle = TextStyle(
-      fontSize: 19,
-      fontWeight: FontWeight.w400,
-      height: 1.45,
-      color: theme.primaryInk,
-      fontFamily: fontStyle.fontFamily,
-      fontFamilyFallback: fontStyle.fontFamilyFallback,
-    );
-
-    return OdotGlassSurface(
-      key: const ValueKey('hero_note_card'),
-      borderRadius: BorderRadius.circular(28),
-      blurSigma: theme.cardBlurSigma,
-      borderWidth: isFocused ? 1.4 : 1.1,
+    return OdotFannedCardDeck(
+      profiles: profiles,
+      activeProfile: activeProfile,
+      liveProfileIds: liveProfileIds,
+      mode: _mode,
+      theme: theme,
       capabilities: caps,
-      gradientColors: [
-        theme.cardGradientTopLeft,
-        theme.cardGradientBottomRight,
-      ],
-      legacyFallbackColors: [
-        theme.cardLegacyFallbackTop,
-        theme.cardLegacyFallbackBottom,
-      ],
-      borderColors: cardBorderColors,
-      padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: _mode == OdotCardMode.edit
-                ? TextField(
-                    key: const ValueKey('note_text_field'),
-                    controller: _textController,
-                    focusNode: _focusNode,
-                    maxLines: null,
-                    expands: true,
-                    textAlignVertical: TextAlignVertical.top,
-                    textCapitalization: TextCapitalization.sentences,
-                    cursorColor: OdotGlassPalette.orchidMagenta,
-                    style: textStyle,
-                    onChanged: _onTextChanged,
-                    decoration: InputDecoration(
-                      hintText: 'Start typing...',
-                      hintStyle: textStyle.copyWith(
-                        color: theme.placeholderInk,
-                      ),
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  )
-                : Semantics(
-                    button: true,
-                    label: 'Edit active note',
-                    child: GestureDetector(
-                      key: const ValueKey('committed_note_tap_target'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _enterEditMode,
-                      child: SingleChildScrollView(
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        physics: const BouncingScrollPhysics(),
-                        child: Text(
-                          _textController.text,
-                          style: textStyle,
-                        ),
-                      ),
-                    ),
-                  ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              if (isLive)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _LiveCrimsonDot(size: 7),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Pinned to lock screen',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: theme.secondaryInk,
-                      ),
-                    ),
-                  ],
-                )
-              else if (_mode == OdotCardMode.action)
-                Text(
-                  'Tap card to edit',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: theme.secondaryInk.withValues(alpha: 0.72),
-                  ),
-                ),
-              const Spacer(),
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _textController,
-                builder: (context, value, _) {
-                  return CharacterRing(characterCount: value.text.length);
-                },
-              ),
-            ],
-          ),
-        ],
-      ),
+      fontStyle: fontStyle,
+      isLive: isLive,
+      isFocused: isFocused,
+      textController: _textController,
+      focusNode: _focusNode,
+      onTextChanged: _onTextChanged,
+      onEnterEditMode: _enterEditMode,
+      onSelectProfile: _handleDeckProfileSelected,
+      onFlapThresholdCrossed: () =>
+          unawaited(ref.read(odotHapticsProvider).onCardTap()),
     );
   }
 

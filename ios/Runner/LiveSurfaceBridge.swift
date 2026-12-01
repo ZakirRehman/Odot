@@ -10,9 +10,11 @@ import ActivityKit
 
 /// Dual-tier iOS Lock Screen & Notification Center bridge (`com.alldotstudios.odot/live_surface`).
 ///
-/// - **Tier A (iOS 16.1+)**: `ActivityKit` Live Activity + Dynamic Island inside `OdotWidgets`.
-/// - **Tier B (iOS 15.0+ & Sideloadly fallback)**: Persistent, silent, time-sensitive
-///   `UNNotificationRequest` rendered by `OdotLiveNotificationExtension` (`ODOT_LIVE_NOTE`).
+/// - **Tier A (iOS 16.1+ with `OdotWidgets.appex` present)**: `ActivityKit` Live Activity + Dynamic Island.
+/// - **Tier B (iOS 15.0+ & Sideloadly fallback when `.appex` extensions are stripped)**:
+///   Persistent, silent, time-sensitive `UNNotificationRequest` (`odot.live.active.note`)
+///   with foreground banner/list presentation and automatic Lock Screen re-posting on
+///   `UIApplication.didEnterBackgroundNotification`.
 final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
   static let channelName = "com.alldotstudios.odot/live_surface"
   static let notificationIdentifier = "odot.live.active.note"
@@ -20,9 +22,24 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
   static let actionEditNote = "ODOT_EDIT_NOTE"
   static let actionVoiceUpdate = "ODOT_VOICE_UPDATE"
   static let actionStopLive = "ODOT_STOP_LIVE"
+
+  private static let widgetExtensionName = "OdotWidgets.appex"
   private static let pendingStopLiveKey = "odot_pending_stop_live_from_notification"
+  private static let liveIsActiveKey = "odot_live_surface_is_live"
+  private static let liveNoteTextKey = "odot_live_surface_note_text"
+  private static let liveProfileNameKey = "odot_live_surface_profile_name"
+  private static let liveThemeIdKey = "odot_live_surface_theme_id"
+  private static let liveUpdatedAtKey = "odot_live_surface_updated_at"
+  private static let liveUsingFallbackKey = "odot_live_surface_using_fallback"
 
   private weak var channel: FlutterMethodChannel?
+  private var backgroundObserver: NSObjectProtocol?
+
+  deinit {
+    if let backgroundObserver {
+      NotificationCenter.default.removeObserver(backgroundObserver)
+    }
+  }
 
   func attach(to binaryMessenger: FlutterBinaryMessenger) {
     let methodChannel = FlutterMethodChannel(
@@ -35,29 +52,50 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
     self.channel = methodChannel
 
     let center = UNUserNotificationCenter.current()
-    center.delegate = self
-    registerNotificationCategory(center: center)
+    if center.delegate == nil {
+      center.delegate = self
+    }
+    Self.registerNotificationCategory(center: center)
+
+    if let existingObserver = backgroundObserver {
+      NotificationCenter.default.removeObserver(existingObserver)
+    }
+    backgroundObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.repostLiveNotificationOnBackgroundIfNeeded()
+    }
   }
 
-  private func registerNotificationCategory(center: UNUserNotificationCenter) {
+  static func isOdotLiveNotification(_ notification: UNNotification) -> Bool {
+    let req = notification.request
+    return req.identifier == notificationIdentifier ||
+      req.content.categoryIdentifier == categoryIdentifier
+  }
+
+  static func registerNotificationCategory(
+    center: UNUserNotificationCenter = .current()
+  ) {
     let editAction = UNNotificationAction(
-      identifier: Self.actionEditNote,
+      identifier: actionEditNote,
       title: "Edit Note",
       options: [.foreground]
     )
     let voiceAction = UNNotificationAction(
-      identifier: Self.actionVoiceUpdate,
+      identifier: actionVoiceUpdate,
       title: "Voice Update",
       options: [.foreground]
     )
     let stopAction = UNNotificationAction(
-      identifier: Self.actionStopLive,
+      identifier: actionStopLive,
       title: "Stop Live",
       options: [.destructive]
     )
 
     let category = UNNotificationCategory(
-      identifier: Self.categoryIdentifier,
+      identifier: categoryIdentifier,
       actions: [editAction, voiceAction, stopAction],
       intentIdentifiers: [],
       options: []
@@ -69,7 +107,13 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
     switch call.method {
     case "startOrUpdateLive":
       guard let args = call.arguments as? [String: Any] else {
-        result(["status": "unavailable", "message": "Invalid arguments."])
+        result([
+          "shown": false,
+          "mode": "notification_fallback",
+          "permission": "authorized",
+          "status": "unavailable",
+          "message": "Invalid arguments."
+        ])
         return
       }
       let noteText = (args["noteText"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -80,7 +124,12 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
 
       if noteText.isEmpty {
         endAllLiveSurfaces()
-        result(["status": "unavailable"])
+        result([
+          "shown": false,
+          "mode": "notification_fallback",
+          "permission": "authorized",
+          "status": "unavailable"
+        ])
         return
       }
 
@@ -106,7 +155,7 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
       endAllLiveSurfaces()
       result(nil)
 
-    case "openNotificationSettings":
+    case "openNotificationSettings", "openAppSettings":
       DispatchQueue.main.async {
         if let url = URL(string: UIApplication.openSettingsURLString) {
           UIApplication.shared.open(url)
@@ -126,6 +175,41 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
+  private func hasWidgetExtensionPlugIn() -> Bool {
+    guard let plugInsURL = Bundle.main.builtInPlugInsURL else {
+      return false
+    }
+    let widgetExtensionURL = plugInsURL.appendingPathComponent(Self.widgetExtensionName)
+    return FileManager.default.fileExists(atPath: widgetExtensionURL.path)
+  }
+
+  private func persistLiveSurfaceState(
+    isLive: Bool,
+    noteText: String,
+    profileName: String,
+    themeId: String,
+    updatedAt: String,
+    usingFallback: Bool
+  ) {
+    let defaults = UserDefaults.standard
+    defaults.set(isLive, forKey: Self.liveIsActiveKey)
+    defaults.set(noteText, forKey: Self.liveNoteTextKey)
+    defaults.set(profileName, forKey: Self.liveProfileNameKey)
+    defaults.set(themeId, forKey: Self.liveThemeIdKey)
+    defaults.set(updatedAt, forKey: Self.liveUpdatedAtKey)
+    defaults.set(usingFallback, forKey: Self.liveUsingFallbackKey)
+  }
+
+  private func clearPersistedLiveSurfaceState() {
+    let defaults = UserDefaults.standard
+    defaults.set(false, forKey: Self.liveIsActiveKey)
+    defaults.set(false, forKey: Self.liveUsingFallbackKey)
+    defaults.removeObject(forKey: Self.liveNoteTextKey)
+    defaults.removeObject(forKey: Self.liveProfileNameKey)
+    defaults.removeObject(forKey: Self.liveThemeIdKey)
+    defaults.removeObject(forKey: Self.liveUpdatedAtKey)
+  }
+
   private func startOrUpdateLive(
     noteText: String,
     profileName: String,
@@ -135,27 +219,42 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
     completion: @escaping FlutterResult
   ) {
     #if canImport(ActivityKit)
-    if #available(iOS 16.1, *) {
-      if tryStartOrUpdateActivityKit(
-        noteText: noteText,
-        profileName: profileName,
-        themeId: themeId,
-        updatedAt: updatedAt
-      ) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(
-          withIdentifiers: [Self.notificationIdentifier]
-        )
-        UNUserNotificationCenter.current().removePendingNotificationRequests(
-          withIdentifiers: [Self.notificationIdentifier]
-        )
-        completion(["status": "activityKit"])
-        return
+    if hasWidgetExtensionPlugIn() {
+      if #available(iOS 16.1, *) {
+        if tryStartOrUpdateActivityKit(
+          noteText: noteText,
+          profileName: profileName,
+          themeId: themeId,
+          updatedAt: updatedAt
+        ) {
+          persistLiveSurfaceState(
+            isLive: true,
+            noteText: noteText,
+            profileName: profileName,
+            themeId: themeId,
+            updatedAt: updatedAt,
+            usingFallback: false
+          )
+          UNUserNotificationCenter.current().removeDeliveredNotifications(
+            withIdentifiers: [Self.notificationIdentifier]
+          )
+          UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: [Self.notificationIdentifier]
+          )
+          completion([
+            "shown": true,
+            "mode": "activity_kit",
+            "permission": "authorized",
+            "status": "activityKit"
+          ])
+          return
+        }
       }
     }
     #endif
 
-    // Tier B: Sideload-safe persistent glass notification fallback (iOS 15.0+ or
-    // when ActivityKit is unavailable / missing signing entitlements).
+    // Tier B: Sideload-safe persistent glass notification fallback (iOS 15.0+,
+    // stripped `.appex` extensions, or when ActivityKit is unavailable).
     postFallbackNotification(
       noteText: noteText,
       profileName: profileName,
@@ -250,9 +349,17 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
     completion: @escaping FlutterResult
   ) {
     let center = UNUserNotificationCenter.current()
+    Self.registerNotificationCategory(center: center)
     center.getNotificationSettings { [weak self] settings in
       guard let self else {
-        completion(["status": "unavailable"])
+        DispatchQueue.main.async {
+          completion([
+            "shown": false,
+            "mode": "notification_fallback",
+            "permission": "authorized",
+            "status": "unavailable"
+          ])
+        }
         return
       }
 
@@ -264,11 +371,21 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
           profileName: profileName,
           themeId: themeId,
           updatedAt: updatedAt,
+          triggerDelaySeconds: nil,
           completion: completion
         )
       case .notDetermined:
         guard requestPermission else {
-          completion(["status": "permissionDenied"])
+          self.clearPersistedLiveSurfaceState()
+          DispatchQueue.main.async {
+            completion([
+              "shown": false,
+              "mode": "notification_fallback",
+              "permission": "denied",
+              "status": "permissionDenied",
+              "message": "Enable notifications in Settings to pin Live notes to your Lock Screen."
+            ])
+          }
           return
         }
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
@@ -279,22 +396,42 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
               profileName: profileName,
               themeId: themeId,
               updatedAt: updatedAt,
+              triggerDelaySeconds: nil,
               completion: completion
             )
           } else {
-            completion([
-              "status": "permissionDenied",
-              "message": "Enable notifications in Settings to pin Live notes to your Lock Screen."
-            ])
+            self.clearPersistedLiveSurfaceState()
+            DispatchQueue.main.async {
+              completion([
+                "shown": false,
+                "mode": "notification_fallback",
+                "permission": "denied",
+                "status": "permissionDenied",
+                "message": "Enable notifications in Settings to pin Live notes to your Lock Screen."
+              ])
+            }
           }
         }
       case .denied:
-        completion([
-          "status": "permissionDenied",
-          "message": "Notifications are disabled. Enable them in Settings to pin Live notes."
-        ])
+        self.clearPersistedLiveSurfaceState()
+        DispatchQueue.main.async {
+          completion([
+            "shown": false,
+            "mode": "notification_fallback",
+            "permission": "denied",
+            "status": "permissionDenied",
+            "message": "Notifications are disabled. Enable them in Settings to pin Live notes."
+          ])
+        }
       @unknown default:
-        completion(["status": "unavailable"])
+        DispatchQueue.main.async {
+          completion([
+            "shown": false,
+            "mode": "notification_fallback",
+            "permission": "authorized",
+            "status": "unavailable"
+          ])
+        }
       }
     }
   }
@@ -305,7 +442,8 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
     profileName: String,
     themeId: String,
     updatedAt: String,
-    completion: @escaping FlutterResult
+    triggerDelaySeconds: TimeInterval?,
+    completion: FlutterResult?
   ) {
     let content = UNMutableNotificationContent()
     content.title = profileName
@@ -325,30 +463,119 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
       content.relevanceScore = 1.0
     }
 
+    let trigger: UNNotificationTrigger? = triggerDelaySeconds.map {
+      UNTimeIntervalNotificationTrigger(timeInterval: $0, repeats: false)
+    }
+
     let request = UNNotificationRequest(
       identifier: Self.notificationIdentifier,
       content: content,
-      trigger: nil
+      trigger: trigger
     )
 
-    center.add(request) { error in
+    center.add(request) { [weak self] error in
       if let error {
-        completion(["status": "unavailable", "message": error.localizedDescription])
+        self?.clearPersistedLiveSurfaceState()
+        DispatchQueue.main.async {
+          completion?([
+            "shown": false,
+            "mode": "notification_fallback",
+            "permission": "authorized",
+            "status": "unavailable",
+            "message": error.localizedDescription
+          ])
+        }
       } else {
-        completion(["status": "notificationFallback"])
+        self?.persistLiveSurfaceState(
+          isLive: true,
+          noteText: noteText,
+          profileName: profileName,
+          themeId: themeId,
+          updatedAt: updatedAt,
+          usingFallback: true
+        )
+        DispatchQueue.main.async {
+          completion?([
+            "shown": true,
+            "mode": "notification_fallback",
+            "permission": "authorized",
+            "status": "notificationFallback"
+          ])
+        }
+      }
+    }
+  }
+
+  private func repostLiveNotificationOnBackgroundIfNeeded() {
+    let defaults = UserDefaults.standard
+    guard defaults.bool(forKey: Self.liveIsActiveKey) else {
+      return
+    }
+    let usingFallback = defaults.bool(forKey: Self.liveUsingFallbackKey) || !hasWidgetExtensionPlugIn()
+    guard usingFallback else {
+      return
+    }
+
+    let noteText = (defaults.string(forKey: Self.liveNoteTextKey) ?? "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !noteText.isEmpty else {
+      return
+    }
+    let profileName = defaults.string(forKey: Self.liveProfileNameKey) ?? "Personal"
+    let themeId = defaults.string(forKey: Self.liveThemeIdKey) ?? "studio_obsidian"
+    let updatedAt = defaults.string(forKey: Self.liveUpdatedAtKey) ?? ISO8601DateFormatter().string(from: Date())
+
+    var bgTaskId: UIBackgroundTaskIdentifier = .invalid
+    let endBgTask: () -> Void = {
+      DispatchQueue.main.async {
+        if bgTaskId != .invalid {
+          UIApplication.shared.endBackgroundTask(bgTaskId)
+          bgTaskId = .invalid
+        }
+      }
+    }
+
+    bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "odot.repostLiveLockScreen") {
+      endBgTask()
+    }
+
+    let center = UNUserNotificationCenter.current()
+    center.getNotificationSettings { [weak self] settings in
+      guard let self else {
+        endBgTask()
+        return
+      }
+      switch settings.authorizationStatus {
+      case .authorized, .provisional, .ephemeral:
+        self.scheduleGlassNotification(
+          center: center,
+          noteText: noteText,
+          profileName: profileName,
+          themeId: themeId,
+          updatedAt: updatedAt,
+          triggerDelaySeconds: 0.4
+        ) { _ in
+          endBgTask()
+        }
+      default:
+        endBgTask()
       }
     }
   }
 
   private func endAllLiveSurfaces() {
+    clearPersistedLiveSurfaceState()
+
     #if canImport(ActivityKit)
-    if #available(iOS 16.1, *) {
-      for activity in Activity<OdotNoteAttributes>.activities {
-        Task {
-          if #available(iOS 16.2, *) {
-            await activity.end(nil, dismissalPolicy: .immediate)
-          } else {
-            await activity.end(dismissalPolicy: .immediate)
+    if hasWidgetExtensionPlugIn() {
+      if #available(iOS 16.1, *) {
+        for activity in Activity<OdotNoteAttributes>.activities {
+          Task {
+            if #available(iOS 16.2, *) {
+              await activity.end(nil, dismissalPolicy: .immediate)
+            } else {
+              await activity.end(dismissalPolicy: .immediate)
+            }
           }
         }
       }
@@ -376,24 +603,9 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
-  // MARK: - UNUserNotificationCenterDelegate
-
-  func userNotificationCenter(
-    _ center: UNUserNotificationCenter,
-    willPresent notification: UNNotification,
-    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-  ) {
-    if #available(iOS 14.0, *) {
-      completionHandler([.banner, .list])
-    } else {
-      completionHandler([.alert])
-    }
-  }
-
-  func userNotificationCenter(
-    _ center: UNUserNotificationCenter,
-    didReceive response: UNNotificationResponse,
-    withCompletionHandler completionHandler: @escaping () -> Void
+  func handleNotificationResponse(
+    _ response: UNNotificationResponse,
+    completionHandler: @escaping () -> Void
   ) {
     switch response.actionIdentifier {
     case Self.actionVoiceUpdate:
@@ -414,5 +626,27 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
       break
     }
     completionHandler()
+  }
+
+  // MARK: - UNUserNotificationCenterDelegate
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    if #available(iOS 14.0, *) {
+      completionHandler([.banner, .list])
+    } else {
+      completionHandler([.alert])
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    handleNotificationResponse(response, completionHandler: completionHandler)
   }
 }

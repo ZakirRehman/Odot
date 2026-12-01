@@ -16,12 +16,34 @@ class LiveSurfaceOutcome {
   const LiveSurfaceOutcome({
     required this.status,
     this.message,
+    this._shown,
+    this._mode,
+    this._permission,
   });
 
   final LiveSurfaceStatus status;
   final String? message;
+  final bool? _shown;
+  final String? _mode;
+  final String? _permission;
 
-  bool get isPermissionDenied => status == LiveSurfaceStatus.permissionDenied;
+  bool get shown =>
+      _shown ??
+      (status == LiveSurfaceStatus.activityKit ||
+          status == LiveSurfaceStatus.notificationFallback);
+
+  String get mode =>
+      _mode ??
+      (status == LiveSurfaceStatus.activityKit
+          ? 'activity_kit'
+          : 'notification_fallback');
+
+  String get permission =>
+      _permission ??
+      (status == LiveSurfaceStatus.permissionDenied ? 'denied' : 'authorized');
+
+  bool get isPermissionDenied =>
+      status == LiveSurfaceStatus.permissionDenied || permission == 'denied';
 }
 
 /// Platform abstraction for Lock Screen & Notification Center `● Live` glass
@@ -37,6 +59,7 @@ abstract interface class LockScreenService {
 
   Future<void> endLive();
   Future<void> openNotificationSettings();
+  Future<void> openAppSettings();
   Future<bool> consumePendingStopLive();
   void setStopLiveListener(VoidCallback? listener);
   void dispose();
@@ -133,6 +156,9 @@ class LiveSurfaceLockScreenService implements LockScreenService {
   }
 
   @override
+  Future<void> openAppSettings() => openNotificationSettings();
+
+  @override
   Future<bool> consumePendingStopLive() async {
     if (kIsWeb) return false;
     try {
@@ -148,27 +174,52 @@ class LiveSurfaceLockScreenService implements LockScreenService {
   }
 
   LiveSurfaceOutcome _parseOutcome(Map<String, dynamic>? map) {
+    final permission = map?['permission'] as String?;
+    final mode = map?['mode'] as String?;
+    final shown = map?['shown'] as bool?;
     final rawStatus = map?['status'] as String?;
     final message = map?['message'] as String?;
-    return switch (rawStatus) {
-      'activityKit' => LiveSurfaceOutcome(
-          status: LiveSurfaceStatus.activityKit,
-          message: message,
-        ),
-      'notificationFallback' => LiveSurfaceOutcome(
-          status: LiveSurfaceStatus.notificationFallback,
-          message: message,
-        ),
-      'permissionDenied' => LiveSurfaceOutcome(
-          status: LiveSurfaceStatus.permissionDenied,
-          message: message ??
-              'Enable notifications in Settings to pin Live notes to your Lock Screen.',
-        ),
-      _ => LiveSurfaceOutcome(
-          status: LiveSurfaceStatus.unavailable,
-          message: message,
-        ),
-    };
+
+    if (permission == 'denied' || rawStatus == 'permissionDenied') {
+      return LiveSurfaceOutcome(
+        status: LiveSurfaceStatus.permissionDenied,
+        message: message ??
+            'Enable notifications in Settings to pin Live notes to your Lock Screen.',
+        shown: false,
+        mode: mode ?? 'notification_fallback',
+        permission: 'denied',
+      );
+    }
+
+    if (rawStatus == 'activityKit' ||
+        (mode == 'activity_kit' && (shown ?? true))) {
+      return LiveSurfaceOutcome(
+        status: LiveSurfaceStatus.activityKit,
+        message: message,
+        shown: shown ?? true,
+        mode: 'activity_kit',
+        permission: permission ?? 'authorized',
+      );
+    }
+
+    if (rawStatus == 'notificationFallback' ||
+        (mode == 'notification_fallback' && (shown ?? false))) {
+      return LiveSurfaceOutcome(
+        status: LiveSurfaceStatus.notificationFallback,
+        message: message,
+        shown: shown ?? true,
+        mode: 'notification_fallback',
+        permission: permission ?? 'authorized',
+      );
+    }
+
+    return LiveSurfaceOutcome(
+      status: LiveSurfaceStatus.unavailable,
+      message: message,
+      shown: false,
+      mode: mode ?? 'notification_fallback',
+      permission: permission ?? 'authorized',
+    );
   }
 
   @override
@@ -226,6 +277,9 @@ class StubLockScreenService implements LockScreenService {
   Future<void> openNotificationSettings() async {
     openedSettings = true;
   }
+
+  @override
+  Future<void> openAppSettings() => openNotificationSettings();
 
   @override
   Future<bool> consumePendingStopLive() async {

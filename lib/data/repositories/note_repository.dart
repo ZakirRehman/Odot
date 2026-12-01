@@ -26,6 +26,7 @@ abstract interface class NoteRepository {
   Stream<List<ProfileModel>> watchProfiles();
   Stream<AppPreferencesModel> watchPreferences();
   Stream<NoteModel?> watchActiveNote(int profileId);
+  Stream<Set<int>> watchLiveProfileIds();
   Stream<List<NoteModel>> watchHistoryNotes(
     int profileId, {
     String query = '',
@@ -112,6 +113,16 @@ class DriftNoteRepository implements NoteRepository {
       ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
       ..limit(1);
     return query.watchSingleOrNull().map((row) => row == null ? null : _mapNote(row));
+  }
+
+  @override
+  Stream<Set<int>> watchLiveProfileIds() {
+    final query = _db.select(_db.notes)
+      ..where(
+        (tbl) =>
+            tbl.status.equals(NoteStatus.active.value) & tbl.isLive.equals(true),
+      );
+    return query.watch().map((rows) => rows.map((r) => r.profileId).toSet());
   }
 
   @override
