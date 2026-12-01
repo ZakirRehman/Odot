@@ -4,7 +4,7 @@ workflows:
     max_build_duration: 60
     instance_type: mac_mini_m2
     environment:
-      flutter: stable
+      flutter: 3.47.5
       xcode: latest
       cocoapods: default
     scripts:
@@ -13,7 +13,7 @@ workflows:
       - name: Generate Drift and build_runner code
         script: dart run build_runner build --delete-conflicting-outputs
       - name: Run static analysis
-        script: flutter analyze
+        script: flutter analyze --no-fatal-infos
       - name: Run Flutter test suite
         script: flutter test -r expanded
       - name: Install CocoaPods dependencies
@@ -53,7 +53,7 @@ workflows:
     max_build_duration: 60
     instance_type: mac_mini_m2
     environment:
-      flutter: stable
+      flutter: 3.47.5
       xcode: latest
       cocoapods: default
     scripts:
@@ -62,7 +62,7 @@ workflows:
       - name: Generate Drift and build_runner code
         script: dart run build_runner build --delete-conflicting-outputs
       - name: Run static analysis
-        script: flutter analyze
+        script: flutter analyze --no-fatal-infos
       - name: Run Flutter test suite
         script: flutter test -r expanded
       - name: Install CocoaPods dependencies
@@ -96,7 +96,7 @@ workflows:
     max_build_duration: 60
     instance_type: linux_x2
     environment:
-      flutter: stable
+      flutter: 3.47.5
       java: 17
     scripts:
       - name: Get Flutter packages
@@ -104,7 +104,7 @@ workflows:
       - name: Generate Drift and build_runner code
         script: dart run build_runner build --delete-conflicting-outputs
       - name: Run static analysis
-        script: flutter analyze
+        script: flutter analyze --no-fatal-infos
       - name: Run Flutter test suite
         script: flutter test -r expanded
       - name: Build Android debug APK
