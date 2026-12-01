@@ -30,11 +30,11 @@ struct OdotVoiceControl: ControlWidget {
     StaticControlConfiguration(kind: Self.kind) {
       ControlWidgetButton(action: LaunchOdotVoiceControlIntent()) {
         Label("ODOT Voice", systemImage: "waveform.and.mic")
+          .tint(Color(red: 0.541, green: 0.220, blue: 0.851))
       }
     }
     .displayName("ODOT Voice")
     .description("Capture a logical voice note instantly")
-    .tint(Color(red: 0.541, green: 0.220, blue: 0.851))
   }
 }
 #endif

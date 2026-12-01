@@ -304,10 +304,19 @@ class WebNoteRepository implements NoteRepository {
   }
 
   @override
+  Future<void> updateHasSeenSplash(bool seen) async {
+    _prefs = _prefs.copyWith(hasSeenSplash: seen);
+    _notify();
+  }
+
+  @override
   Future<void> updateHapticsEnabled(bool enabled) async {
     _prefs = _prefs.copyWith(hapticsEnabled: enabled);
     _notify();
   }
+
+  @override
+  Future<AppPreferencesModel> getPreferences() async => _prefs;
 
   @override
   Future<OdotBackupSnapshot> exportSnapshot() async {

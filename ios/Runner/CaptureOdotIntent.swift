@@ -3,11 +3,11 @@ import AppIntents
 
 @available(iOS 16.0, *)
 struct CaptureOdotIntent: AppIntent {
-  static var title: LocalizedStringResource = "Add Note in ODOT"
-  static var description = IntentDescription(
+  static let title: LocalizedStringResource = "Add Note in ODOT"
+  static let description = IntentDescription(
     "Capture a spoken thought directly into your active ODOT note card."
   )
-  static var openAppWhenRun: Bool = true
+  static let openAppWhenRun: Bool = true
 
   @Parameter(
     title: "Note",

@@ -55,6 +55,7 @@ class OdotBackupService {
         'quickStartKeyboard': snapshot.preferences.quickStartKeyboard,
         'autoGoLiveOnVoice': snapshot.preferences.autoGoLiveOnVoice,
         'hasCompletedOnboarding': snapshot.preferences.hasCompletedOnboarding,
+        'hasSeenSplash': snapshot.preferences.hasSeenSplash,
         'hapticsEnabled': snapshot.preferences.hapticsEnabled,
       },
       'profiles': snapshot.profiles
@@ -189,6 +190,7 @@ class OdotBackupService {
         autoGoLiveOnVoice: rawPrefs['autoGoLiveOnVoice'] as bool? ?? false,
         hasCompletedOnboarding:
             rawPrefs['hasCompletedOnboarding'] as bool? ?? true,
+        hasSeenSplash: rawPrefs['hasSeenSplash'] as bool? ?? true,
         hapticsEnabled: rawPrefs['hapticsEnabled'] as bool? ?? true,
       );
     }

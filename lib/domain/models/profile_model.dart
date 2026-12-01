@@ -41,6 +41,7 @@ class AppPreferencesModel {
     this.quickStartKeyboard = true,
     this.autoGoLiveOnVoice = false,
     this.hasCompletedOnboarding = false,
+    this.hasSeenSplash = false,
     this.hapticsEnabled = true,
   });
 
@@ -50,6 +51,7 @@ class AppPreferencesModel {
   final bool quickStartKeyboard;
   final bool autoGoLiveOnVoice;
   final bool hasCompletedOnboarding;
+  final bool hasSeenSplash;
   final bool hapticsEnabled;
 
   AppPreferencesModel copyWith({
@@ -60,6 +62,7 @@ class AppPreferencesModel {
     bool? quickStartKeyboard,
     bool? autoGoLiveOnVoice,
     bool? hasCompletedOnboarding,
+    bool? hasSeenSplash,
     bool? hapticsEnabled,
   }) {
     return AppPreferencesModel(
@@ -71,6 +74,7 @@ class AppPreferencesModel {
       autoGoLiveOnVoice: autoGoLiveOnVoice ?? this.autoGoLiveOnVoice,
       hasCompletedOnboarding:
           hasCompletedOnboarding ?? this.hasCompletedOnboarding,
+      hasSeenSplash: hasSeenSplash ?? this.hasSeenSplash,
       hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
     );
   }

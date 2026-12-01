@@ -108,6 +108,7 @@ void main() {
         lockScreenServiceProvider.overrideWithValue(lockService),
         homeWidgetServiceProvider.overrideWithValue(widgetService),
         hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
+        hasSeenSplashOverrideProvider.overrideWithValue(true),
       ],
       child: const OdotApp(),
     );
@@ -297,6 +298,7 @@ void main() {
           lockScreenServiceProvider.overrideWithValue(lockService),
           homeWidgetServiceProvider.overrideWithValue(widgetService),
           hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
+          hasSeenSplashOverrideProvider.overrideWithValue(true),
         ],
         child: const OdotApp(),
       ),

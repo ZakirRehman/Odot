@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
     private var liveSurfaceChannel: MethodChannel? = null
     private var backupChannel: MethodChannel? = null
     private var pendingVoiceOrbLaunch = false
+    private var pendingOpenDeepLink = false
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingBackupPickResult: MethodChannel.Result? = null
     private var pendingLiveNoteText: String? = null
@@ -39,6 +40,8 @@ class MainActivity : FlutterActivity() {
         activeInstance = WeakReference(this)
         if (isVoiceOrbIntent(intent)) {
             pendingVoiceOrbLaunch = true
+        } else if (isOdotDeepLinkIntent(intent)) {
+            pendingOpenDeepLink = true
         }
     }
 
@@ -72,10 +75,16 @@ class MainActivity : FlutterActivity() {
                 "consumePendingVoiceEvent" -> {
                     if (pendingVoiceOrbLaunch) {
                         pendingVoiceOrbLaunch = false
+                        pendingOpenDeepLink = false
                         result.success(mapOf("type" to "launchVoiceOrb"))
                     } else {
                         result.success(null)
                     }
+                }
+                "hasPendingDeepLink" -> {
+                    val hasPending = pendingVoiceOrbLaunch || pendingOpenDeepLink
+                    pendingOpenDeepLink = false
+                    result.success(hasPending)
                 }
                 "canPinQuickSettingsTile" -> {
                     result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
@@ -327,6 +336,11 @@ class MainActivity : FlutterActivity() {
         val uri = intent.data ?: return false
         return uri.scheme.equals("odot", ignoreCase = true) &&
             uri.host.equals("voice", ignoreCase = true)
+    }
+
+    private fun isOdotDeepLinkIntent(intent: Intent?): Boolean {
+        val uri = intent?.data ?: return false
+        return uri.scheme.equals("odot", ignoreCase = true)
     }
 
     companion object {

@@ -79,8 +79,15 @@ enum OdotExtensionPalette {
   static let pureFrostWhite = Color.white
 
   static var glassBorderGradient: LinearGradient {
+    glassBorderGradient()
+  }
+
+  static func glassBorderGradient(opacity: Double = 1.0) -> LinearGradient {
     LinearGradient(
-      colors: [electricViolet, orchidMagenta],
+      colors: [
+        electricViolet.opacity(opacity),
+        orchidMagenta.opacity(opacity),
+      ],
       startPoint: .topLeading,
       endPoint: .bottomTrailing
     )

@@ -36,6 +36,24 @@ class MethodChannelVoiceBridgeService implements VoiceBridgeService {
   ValueChanged<VoiceBridgeEvent>? _listener;
   bool _handlerRegistered = false;
 
+  /// Non-destructively checks whether the app was cold-launched via `odot://voice`,
+  /// `odot://open`, a Lock Screen control, widget, or Quick Settings tile.
+  static Future<bool> peekHasPendingDeepLink({
+    MethodChannel channel = const MethodChannel(_channelName),
+  }) async {
+    if (kIsWeb) return false;
+    try {
+      final result = await channel
+          .invokeMethod<bool>('hasPendingDeepLink')
+          .timeout(const Duration(milliseconds: 80), onTimeout: () => false);
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   @override
   void setListener(ValueChanged<VoiceBridgeEvent>? listener) {
     _listener = listener;

@@ -41,6 +41,8 @@ class AppPreferences extends Table {
       boolean().withDefault(const Constant(false))();
   BoolColumn get hasCompletedOnboarding =>
       boolean().withDefault(const Constant(false))();
+  BoolColumn get hasSeenSplash =>
+      boolean().withDefault(const Constant(false))();
   BoolColumn get hapticsEnabled =>
       boolean().withDefault(const Constant(true))();
 
@@ -57,7 +59,7 @@ class AppDatabase extends _$AppDatabase {
       : super(DatabaseConnection(executor, closeStreamsSynchronously: true));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -75,6 +77,9 @@ class AppDatabase extends _$AppDatabase {
               appPreferences.hasCompletedOnboarding,
             );
             await m.addColumn(appPreferences, appPreferences.hapticsEnabled);
+          }
+          if (from < 4) {
+            await m.addColumn(appPreferences, appPreferences.hasSeenSplash);
           }
         },
         beforeOpen: (OpeningDetails details) async {

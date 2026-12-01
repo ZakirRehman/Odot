@@ -6,6 +6,7 @@ import Foundation
 enum OdotVoicePendingStore {
   private static let transcriptKey = "odot_pending_siri_transcript"
   private static let launchOrbKey = "odot_pending_launch_voice_orb"
+  private static let deepLinkLaunchKey = "odot_pending_deep_link_launch"
 
   static let darwinLaunchOrbNotificationName = "com.alldotstudios.odot.launchVoiceOrb"
   static let siriCapturedNotification = Notification.Name("com.alldotstudios.odot.siriCapturedNote")
@@ -44,6 +45,35 @@ enum OdotVoicePendingStore {
     if postDarwin {
       postDarwinLaunchOrbNotification()
     }
+  }
+
+  static func markDeepLinkLaunch() {
+    for store in stores {
+      store.set(true, forKey: deepLinkLaunchKey)
+    }
+  }
+
+  static func hasPendingSystemLaunch() -> Bool {
+    var launchedViaDeepLink = false
+    for store in stores {
+      if let value = store.string(forKey: transcriptKey),
+         !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return true
+      }
+      if store.bool(forKey: launchOrbKey) {
+        return true
+      }
+      if store.bool(forKey: deepLinkLaunchKey) {
+        launchedViaDeepLink = true
+      }
+    }
+    if launchedViaDeepLink {
+      for store in stores {
+        store.removeObject(forKey: deepLinkLaunchKey)
+      }
+      return true
+    }
+    return false
   }
 
   static func consumePendingPayload() -> [String: Any]? {

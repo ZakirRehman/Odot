@@ -13,6 +13,7 @@ import 'package:odot/platform_bridges/home_widget_service.dart';
 import 'package:odot/platform_bridges/lock_screen_service.dart';
 import 'package:odot/platform_bridges/voice_bridge_service.dart';
 import 'package:odot/presentation/providers/theme_provider.dart';
+import 'package:odot/presentation/screens/odot_screen.dart';
 import 'package:odot/presentation/widgets/odot_logo_mark.dart';
 
 void main() {
@@ -130,6 +131,7 @@ void main() {
             widgetService = StubHomeWidgetService(),
           ),
           hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
+          hasSeenSplashOverrideProvider.overrideWithValue(true),
         ],
         child: const OdotApp(),
       ),
@@ -246,5 +248,146 @@ void main() {
     calls.clear();
     await active.onGoLiveActivated(isLive: true, isMounted: () => true);
     expect(calls.length, 2);
+  });
+
+  testWidgets(
+      'First launch shows <= 700ms splash, persists hasSeenSplash = true, and enters OdotMainScreen',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          deviceCapabilitiesProvider
+              .overrideWithValue(const DeviceCapabilities.modern()),
+          appDatabaseProvider.overrideWithValue(
+            db = AppDatabase.forTesting(NativeDatabase.memory()),
+          ),
+          voiceBridgeServiceProvider.overrideWithValue(
+            voiceBridge = StubVoiceBridgeService(),
+          ),
+          backupBridgeServiceProvider.overrideWithValue(
+            backupBridge = StubBackupBridgeService(),
+          ),
+          lockScreenServiceProvider.overrideWithValue(
+            lockService = StubLockScreenService(
+              capabilities: const DeviceCapabilities.modern(),
+            ),
+          ),
+          homeWidgetServiceProvider.overrideWithValue(
+            widgetService = StubHomeWidgetService(),
+          ),
+          hasSeenSplashOverrideProvider.overrideWithValue(false),
+          hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
+        ],
+        child: const OdotApp(),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('odot_splash_screen')), findsOneWidget);
+    expect(find.byType(OdotMainScreen), findsNothing);
+
+    // Persisted immediately on splash mount so subsequent boots skip splash.
+    final persistedOnMount =
+        await tester.runAsync(() => NoteRepository(db).getPreferences());
+    expect(persistedOnMount?.hasSeenSplash, isTrue);
+
+    // Advances past 600ms splash + 180ms cross-fade cleanly.
+    await tester.pump(const Duration(milliseconds: 650));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('odot_splash_screen')), findsNothing);
+    expect(find.byType(OdotMainScreen), findsOneWidget);
+
+    await disposeApp(tester);
+  });
+
+  testWidgets(
+      'Subsequent launch (hasSeenSplash == true) skips splash and mounts OdotMainScreen immediately',
+      (tester) async {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    await tester.runAsync(() async {
+      final repo = NoteRepository(db);
+      await repo.initialize();
+      await repo.updateHasSeenSplash(true);
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          deviceCapabilitiesProvider
+              .overrideWithValue(const DeviceCapabilities.modern()),
+          appDatabaseProvider.overrideWithValue(db),
+          voiceBridgeServiceProvider.overrideWithValue(
+            voiceBridge = StubVoiceBridgeService(),
+          ),
+          backupBridgeServiceProvider.overrideWithValue(
+            backupBridge = StubBackupBridgeService(),
+          ),
+          lockScreenServiceProvider.overrideWithValue(
+            lockService = StubLockScreenService(
+              capabilities: const DeviceCapabilities.modern(),
+            ),
+          ),
+          homeWidgetServiceProvider.overrideWithValue(
+            widgetService = StubHomeWidgetService(),
+          ),
+          hasSeenSplashOverrideProvider.overrideWithValue(true),
+          hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
+        ],
+        child: const OdotApp(),
+      ),
+    );
+    // Single frame only (Duration.zero): no splash screen, no timer delay.
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('odot_splash_screen')), findsNothing);
+    expect(find.byType(OdotMainScreen), findsOneWidget);
+
+    await disposeApp(tester);
+  });
+
+  testWidgets(
+      'Deep-link launch bypasses splash even on first open and persists hasSeenSplash = true',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          deviceCapabilitiesProvider
+              .overrideWithValue(const DeviceCapabilities.modern()),
+          appDatabaseProvider.overrideWithValue(
+            db = AppDatabase.forTesting(NativeDatabase.memory()),
+          ),
+          voiceBridgeServiceProvider.overrideWithValue(
+            voiceBridge = StubVoiceBridgeService(),
+          ),
+          backupBridgeServiceProvider.overrideWithValue(
+            backupBridge = StubBackupBridgeService(),
+          ),
+          lockScreenServiceProvider.overrideWithValue(
+            lockService = StubLockScreenService(
+              capabilities: const DeviceCapabilities.modern(),
+            ),
+          ),
+          homeWidgetServiceProvider.overrideWithValue(
+            widgetService = StubHomeWidgetService(),
+          ),
+          hasSeenSplashOverrideProvider.overrideWithValue(false),
+          deepLinkBypassSplashProvider.overrideWithValue(true),
+          hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
+        ],
+        child: const OdotApp(),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('odot_splash_screen')), findsNothing);
+    expect(find.byType(OdotMainScreen), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    final prefs =
+        await tester.runAsync(() => NoteRepository(db).getPreferences());
+    expect(prefs?.hasSeenSplash, isTrue);
+
+    await disposeApp(tester);
   });
 }

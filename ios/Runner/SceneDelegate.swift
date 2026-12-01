@@ -27,10 +27,13 @@ class SceneDelegate: FlutterSceneDelegate {
   private func handleVoiceURLContexts(_ urlContexts: Set<UIOpenURLContext>) {
     for context in urlContexts {
       let url = context.url
-      if url.scheme?.lowercased() == "odot", url.host?.lowercased() == "voice" {
-        OdotVoicePendingStore.markLaunchVoiceOrb()
+      if url.scheme?.lowercased() == "odot" {
+        if url.host?.lowercased() == "voice" {
+          OdotVoicePendingStore.markLaunchVoiceOrb()
+        } else {
+          OdotVoicePendingStore.markDeepLinkLaunch()
+        }
       }
-      // `odot://open` brings the foreground active card directly into view.
     }
   }
 }

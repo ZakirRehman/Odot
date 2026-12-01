@@ -118,7 +118,7 @@ struct OdotNoteWidgetView: View {
             .fill(OdotExtensionPalette.royalPurple.opacity(0.35))
             .overlay(
               Capsule()
-                .strokeBorder(OdotExtensionPalette.glassBorderGradient.opacity(0.65), lineWidth: 0.8)
+                .strokeBorder(OdotExtensionPalette.glassBorderGradient(opacity: 0.65), lineWidth: 0.8)
             )
         )
 
@@ -168,7 +168,7 @@ struct OdotNoteWidgetView: View {
                 .fill(OdotExtensionPalette.electricViolet.opacity(0.35))
                 .overlay(
                   Circle()
-                    .strokeBorder(OdotExtensionPalette.glassBorderGradient.opacity(0.75), lineWidth: 0.9)
+                    .strokeBorder(OdotExtensionPalette.glassBorderGradient(opacity: 0.75), lineWidth: 0.9)
                 )
             )
         }
@@ -194,7 +194,7 @@ struct OdotNoteWidgetView: View {
       )
       .overlay(
         ContainerRelativeShape()
-          .strokeBorder(OdotExtensionPalette.glassBorderGradient.opacity(0.72), lineWidth: 1.0)
+          .strokeBorder(OdotExtensionPalette.glassBorderGradient(opacity: 0.72), lineWidth: 1.0)
       )
   }
 }

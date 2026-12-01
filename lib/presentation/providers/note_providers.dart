@@ -316,6 +316,10 @@ class NoteActionsController {
             .updateHasCompletedOnboarding(completed);
       });
 
+  Future<void> setHasSeenSplash(bool seen) => _enqueue(() async {
+        await _ref.read(noteRepositoryProvider).updateHasSeenSplash(seen);
+      });
+
   Future<void> setHapticsEnabled(bool enabled) => _enqueue(() async {
         await _ref.read(noteRepositoryProvider).updateHapticsEnabled(enabled);
       });

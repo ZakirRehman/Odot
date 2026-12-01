@@ -110,6 +110,15 @@ final hasCompletedOnboardingAsyncProvider = Provider<bool?>((ref) {
       ?.hasCompletedOnboarding;
 });
 
+final hasSeenSplashOverrideProvider = Provider<bool?>((ref) => null);
+
+final deepLinkBypassSplashProvider = Provider<bool>((ref) => false);
+
+final hasSeenSplashAsyncProvider = Provider<bool?>((ref) {
+  return ref.watch(hasSeenSplashOverrideProvider) ??
+      ref.watch(preferencesStreamProvider).valueOrNull?.hasSeenSplash;
+});
+
 final hapticsEnabledProvider = Provider<bool>((ref) {
   return ref.watch(preferencesStreamProvider).valueOrNull?.hapticsEnabled ??
       true;

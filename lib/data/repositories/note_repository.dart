@@ -51,7 +51,9 @@ abstract interface class NoteRepository {
   Future<void> updateQuickStartKeyboard(bool enabled);
   Future<void> updateAutoGoLiveOnVoice(bool enabled);
   Future<void> updateHasCompletedOnboarding(bool completed);
+  Future<void> updateHasSeenSplash(bool seen);
   Future<void> updateHapticsEnabled(bool enabled);
+  Future<AppPreferencesModel> getPreferences();
   Future<OdotBackupSnapshot> exportSnapshot();
   Future<void> importSnapshot(OdotBackupSnapshot snapshot);
 }
@@ -93,6 +95,7 @@ class DriftNoteRepository implements NoteRepository {
         quickStartKeyboard: row.quickStartKeyboard,
         autoGoLiveOnVoice: row.autoGoLiveOnVoice,
         hasCompletedOnboarding: row.hasCompletedOnboarding,
+        hasSeenSplash: row.hasSeenSplash,
         hapticsEnabled: row.hapticsEnabled,
       );
     });
@@ -413,9 +416,39 @@ class DriftNoteRepository implements NoteRepository {
   }
 
   @override
+  Future<void> updateHasSeenSplash(bool seen) async {
+    await (_db.update(_db.appPreferences)..where((t) => t.id.equals(1))).write(
+      AppPreferencesCompanion(hasSeenSplash: Value(seen)),
+    );
+  }
+
+  @override
   Future<void> updateHapticsEnabled(bool enabled) async {
     await (_db.update(_db.appPreferences)..where((t) => t.id.equals(1))).write(
       AppPreferencesCompanion(hapticsEnabled: Value(enabled)),
+    );
+  }
+
+  @override
+  Future<AppPreferencesModel> getPreferences() async {
+    final prefRow = await (_db.select(_db.appPreferences)
+          ..where((t) => t.id.equals(1)))
+        .getSingleOrNull();
+    if (prefRow == null) {
+      return const AppPreferencesModel(
+        activeProfileId: 1,
+        fontStyle: OdotFontStyle.sans,
+      );
+    }
+    return AppPreferencesModel(
+      activeProfileId: prefRow.activeProfileId,
+      fontStyle: OdotFontStyle.fromId(prefRow.fontStyle),
+      wallpaperPath: prefRow.wallpaperPath,
+      quickStartKeyboard: prefRow.quickStartKeyboard,
+      autoGoLiveOnVoice: prefRow.autoGoLiveOnVoice,
+      hasCompletedOnboarding: prefRow.hasCompletedOnboarding,
+      hasSeenSplash: prefRow.hasSeenSplash,
+      hapticsEnabled: prefRow.hapticsEnabled,
     );
   }
 
@@ -443,6 +476,7 @@ class DriftNoteRepository implements NoteRepository {
             quickStartKeyboard: prefRow.quickStartKeyboard,
             autoGoLiveOnVoice: prefRow.autoGoLiveOnVoice,
             hasCompletedOnboarding: prefRow.hasCompletedOnboarding,
+            hasSeenSplash: prefRow.hasSeenSplash,
             hapticsEnabled: prefRow.hapticsEnabled,
           );
 
@@ -510,6 +544,7 @@ class DriftNoteRepository implements NoteRepository {
               quickStartKeyboard: Value(prefs.quickStartKeyboard),
               autoGoLiveOnVoice: Value(prefs.autoGoLiveOnVoice),
               hasCompletedOnboarding: Value(prefs.hasCompletedOnboarding),
+              hasSeenSplash: Value(prefs.hasSeenSplash),
               hapticsEnabled: Value(prefs.hapticsEnabled),
             ),
             mode: InsertMode.insertOrReplace,

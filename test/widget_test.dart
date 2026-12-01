@@ -18,6 +18,7 @@ void main() {
               .overrideWithValue(const DeviceCapabilities.modern()),
           appDatabaseProvider.overrideWithValue(db),
           hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
+          hasSeenSplashOverrideProvider.overrideWithValue(true),
         ],
         child: const OdotApp(),
       ),

@@ -30,6 +30,8 @@ import UIKit
       switch call.method {
       case "consumePendingVoiceEvent":
         result(OdotVoicePendingStore.consumePendingPayload())
+      case "hasPendingDeepLink":
+        result(OdotVoicePendingStore.hasPendingSystemLaunch())
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -116,8 +118,12 @@ import UIKit
     open url: URL,
     options: [UIApplication.OpenURLOptionsKey: Any] = [:]
   ) -> Bool {
-    if url.scheme?.lowercased() == "odot", url.host?.lowercased() == "voice" {
-      OdotVoicePendingStore.markLaunchVoiceOrb()
+    if url.scheme?.lowercased() == "odot" {
+      if url.host?.lowercased() == "voice" {
+        OdotVoicePendingStore.markLaunchVoiceOrb()
+      } else {
+        OdotVoicePendingStore.markDeepLinkLaunch()
+      }
       return true
     }
     return super.application(app, open: url, options: options)
