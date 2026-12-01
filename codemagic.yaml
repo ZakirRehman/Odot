@@ -10,6 +10,8 @@ workflows:
     scripts:
       - name: Get Flutter packages
         script: flutter pub get
+      - name: Generate Drift and build_runner code
+        script: dart run build_runner build --delete-conflicting-outputs
       - name: Run static analysis
         script: flutter analyze
       - name: Run Flutter test suite
@@ -57,6 +59,8 @@ workflows:
     scripts:
       - name: Get Flutter packages
         script: flutter pub get
+      - name: Generate Drift and build_runner code
+        script: dart run build_runner build --delete-conflicting-outputs
       - name: Run static analysis
         script: flutter analyze
       - name: Run Flutter test suite
@@ -97,6 +101,8 @@ workflows:
     scripts:
       - name: Get Flutter packages
         script: flutter pub get
+      - name: Generate Drift and build_runner code
+        script: dart run build_runner build --delete-conflicting-outputs
       - name: Run static analysis
         script: flutter analyze
       - name: Run Flutter test suite
