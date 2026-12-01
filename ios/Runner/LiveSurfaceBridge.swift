@@ -185,8 +185,14 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
     )
 
     let existing = Activity<OdotNoteAttributes>.activities
-    let activeMatches = existing.filter {
-      $0.activityState == .active || $0.activityState == .stale
+    let activeMatches = existing.filter { activity in
+      if activity.activityState == .active {
+        return true
+      }
+      if #available(iOS 16.2, *) {
+        return activity.activityState == .stale
+      }
+      return false
     }
     if let current = activeMatches.first(where: {
       $0.attributes.profileName == profileName && $0.attributes.themeId == themeId
