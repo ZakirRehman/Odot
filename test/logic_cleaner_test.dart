@@ -139,6 +139,84 @@ void main() {
       // Verify every code unit forms valid UTF-16 (no lone surrogates).
       expect(result.cleanedText.runes.toList(), isNotEmpty);
     });
+
+    test('resolves mid-thought self-corrections cleanly', () {
+      expect(
+        cleaner.clean('Buy whole milk no wait buy almond milk').cleanedText,
+        'Buy almond milk',
+      );
+      expect(
+        cleaner.clean('Buy oat milk I mean almond milk').cleanedText,
+        'Buy almond milk',
+      );
+      expect(
+        cleaner.clean('Call John scratch that text Sarah').cleanedText,
+        'Text Sarah',
+      );
+      expect(
+        cleaner
+            .clean('Hey odot add a note to meet at nine actually make it ten')
+            .cleanedText,
+        'Meet at ten',
+      );
+    });
+
+    test('formats multi-item spoken sequences into clean bullet points', () {
+      expect(
+        cleaner
+            .clean('first buy coffee beans second email Alex third water plants')
+            .cleanedText,
+        '• Buy coffee beans\n• Email Alex\n• Water plants',
+      );
+      expect(
+        cleaner
+            .clean('number one review PR number two update release notes')
+            .cleanedText,
+        '• Review PR\n• Update release notes',
+      );
+      expect(
+        cleaner
+            .clean('point one pack charger point two bring passport')
+            .cleanedText,
+        '• Pack charger\n• Bring passport',
+      );
+      expect(
+        cleaner
+            .clean('buy milk and also call Mom next book dentist')
+            .cleanedText,
+        '• Buy milk\n• Call Mom\n• Book dentist',
+      );
+      // Conditional "if ... then ..." remains a single crisp sentence.
+      expect(
+        cleaner.clean('if it rains then take an umbrella').cleanedText,
+        'If it rains then take an umbrella',
+      );
+    });
+
+    test('normalizes spoken times and preserves meaningful uses of like', () {
+      expect(
+        cleaner.clean('team sync at five pm').cleanedText,
+        'Team sync at 5:00 PM',
+      );
+      expect(
+        cleaner.clean('dentist appointment at ten thirty am').cleanedText,
+        'Dentist appointment at 10:30 AM',
+      );
+      expect(
+        cleaner.clean('pick up kids at three oh five pm').cleanedText,
+        'Pick up kids at 3:05 PM',
+      );
+      expect(
+        cleaner
+            .clean('this is, like, kind of urgent but looks like a great plan')
+            .cleanedText,
+        'This is urgent but looks like a great plan',
+      );
+      expect(
+        cleaner.clean('I like dark mode themes').cleanedText,
+        'I like dark mode themes',
+      );
+    });
   });
 
   group('LogicalNoteProcessor.resolve', () {

@@ -4,8 +4,11 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var voiceChannel: FlutterMethodChannel?
+  private var liveSurfaceBridge: LiveSurfaceBridge?
+  private var backupBridge: BackupBridge?
   private var siriObserver: NSObjectProtocol?
   private var voiceOrbObserver: NSObjectProtocol?
+  private var isObservingDarwinVoice = false
 
   override func application(
     _ application: UIApplication,
@@ -32,6 +35,32 @@ import UIKit
       }
     }
     self.voiceChannel = channel
+
+    let liveBridge = LiveSurfaceBridge()
+    liveBridge.attach(to: messenger)
+    self.liveSurfaceBridge = liveBridge
+
+    let backupBridge = BackupBridge()
+    backupBridge.attach(to: messenger)
+    self.backupBridge = backupBridge
+
+    if !isObservingDarwinVoice {
+      let center = CFNotificationCenterGetDarwinNotifyCenter()
+      let observer = Unmanaged.passUnretained(self).toOpaque()
+      CFNotificationCenterAddObserver(
+        center,
+        observer,
+        { _, _, _, _, _ in
+          DispatchQueue.main.async {
+            OdotVoicePendingStore.markLaunchVoiceOrb(postDarwin: false)
+          }
+        },
+        OdotVoicePendingStore.darwinLaunchOrbNotificationName as CFString,
+        nil,
+        .deliverImmediately
+      )
+      isObservingDarwinVoice = true
+    }
 
     if let existing = siriObserver {
       NotificationCenter.default.removeObserver(existing)
@@ -69,6 +98,11 @@ import UIKit
   }
 
   deinit {
+    if isObservingDarwinVoice {
+      let center = CFNotificationCenterGetDarwinNotifyCenter()
+      let observer = Unmanaged.passUnretained(self).toOpaque()
+      CFNotificationCenterRemoveEveryObserver(center, observer)
+    }
     if let siriObserver {
       NotificationCenter.default.removeObserver(siriObserver)
     }

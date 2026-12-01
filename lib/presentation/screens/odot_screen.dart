@@ -2,19 +2,22 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:odot/core/capabilities/device_capabilities.dart';
 import 'package:odot/core/theme/glass_surface.dart';
 import 'package:odot/core/theme/odot_palette.dart';
 import 'package:odot/core/theme/odot_theme_ext.dart';
 import 'package:odot/domain/models/note_model.dart';
+import 'package:odot/domain/voice/local_stt_service.dart';
+import 'package:odot/platform_bridges/lock_screen_service.dart';
 import 'package:odot/platform_bridges/voice_bridge_service.dart';
 import 'package:odot/presentation/providers/note_providers.dart';
 import 'package:odot/presentation/providers/theme_provider.dart';
 import 'package:odot/presentation/widgets/aurora_backdrop.dart';
 import 'package:odot/presentation/widgets/character_ring.dart';
 import 'package:odot/presentation/widgets/menu_bottom_sheet.dart';
+import 'package:odot/presentation/widgets/odot_logo_mark.dart';
+import 'package:odot/presentation/widgets/onboarding_glass_tour.dart';
 import 'package:odot/presentation/widgets/voice_orb_overlay.dart';
 
 /// Deterministic UI modes of the single-card ODOT focus workflow.
@@ -51,6 +54,8 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
   bool _voiceOverlayOpen = false;
   Timer? _draftSaveDebounce;
   late final VoiceBridgeService _voiceBridge;
+  late final LockScreenService _lockScreenService;
+  late final LocalSttService _sttService;
 
   @override
   void initState() {
@@ -59,7 +64,16 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     _focusNode.addListener(_handleFocusChange);
     _voiceBridge = ref.read(voiceBridgeServiceProvider);
     _voiceBridge.setListener(_handleVoiceBridgeEvent);
+    _lockScreenService = ref.read(lockScreenServiceProvider);
+    _lockScreenService.setStopLiveListener(_handleStopLiveFromNotification);
+    _sttService = ref.read(localSttServiceProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      unawaited(_sttService.preWarm());
+      if (await _lockScreenService.consumePendingStopLive()) {
+        if (!mounted) return;
+        await ref.read(noteActionsProvider).stopLiveFromNotification();
+      }
       if (!mounted) return;
       final pending = await _voiceBridge.consumePendingEvent();
       if (pending != null && mounted) {
@@ -72,6 +86,7 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _voiceBridge.setListener(null);
+    _lockScreenService.setStopLiveListener(null);
     _draftSaveDebounce?.cancel();
     _focusNode
       ..removeListener(_handleFocusChange)
@@ -91,7 +106,13 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
         }
       }
     } else if (state == AppLifecycleState.resumed) {
+      unawaited(_sttService.preWarm());
       Future<void>(() async {
+        if (!mounted) return;
+        if (await _lockScreenService.consumePendingStopLive()) {
+          if (!mounted) return;
+          await ref.read(noteActionsProvider).stopLiveFromNotification();
+        }
         if (!mounted) return;
         final pending = await _voiceBridge.consumePendingEvent();
         if (pending != null && mounted) {
@@ -99,6 +120,11 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
         }
       });
     }
+  }
+
+  Future<void> _handleStopLiveFromNotification() async {
+    if (!mounted) return;
+    await ref.read(noteActionsProvider).stopLiveFromNotification();
   }
 
   void _handleFocusChange() {
@@ -143,21 +169,22 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
 
   Future<void> _handleDoneTap() async {
     if (_isMutating || _isDismissing) return;
+    final haptics = ref.read(odotHapticsProvider);
     final text = _textController.text;
     if (text.trim().isEmpty) {
       // Empty-note guard: never enter Action Mode with an empty note.
-      HapticFeedback.selectionClick();
+      unawaited(haptics.onCardTap());
       _focusNode.requestFocus();
       return;
     }
 
     _isMutating = true;
     _draftSaveDebounce?.cancel();
-    HapticFeedback.lightImpact();
     _focusNode.unfocus();
     try {
       final committed = await ref.read(noteActionsProvider).commitNote(text);
       if (!mounted || committed == null) return;
+      unawaited(haptics.onDoneCommit(isMounted: () => mounted));
       setState(() {
         _mode = OdotCardMode.action;
       });
@@ -168,6 +195,7 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
 
   void _enterEditMode() {
     if (_isDismissing || _isMutating) return;
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
     _textController.selection = TextSelection.collapsed(
       offset: _textController.text.length,
     );
@@ -187,7 +215,7 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
   Future<void> _handleArchiveTap() async {
     if (_isDismissing || _isMutating || _mode != OdotCardMode.action) return;
     _draftSaveDebounce?.cancel();
-    HapticFeedback.lightImpact();
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
     _isMutating = true;
     setState(() => _isDismissing = true);
 
@@ -212,7 +240,7 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
   Future<void> _handleTrashTap() async {
     if (_isDismissing || _isMutating || _mode != OdotCardMode.action) return;
     _draftSaveDebounce?.cancel();
-    HapticFeedback.lightImpact();
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
     _isMutating = true;
     setState(() => _isDismissing = true);
 
@@ -238,9 +266,28 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     if (_isMutating || _isDismissing || _mode != OdotCardMode.action) return;
     _isMutating = true;
     _draftSaveDebounce?.cancel();
-    HapticFeedback.mediumImpact();
+    final haptics = ref.read(odotHapticsProvider);
     try {
+      final wasLive = ref.read(activeNoteStreamProvider).valueOrNull?.isLive ?? false;
       await ref.read(noteActionsProvider).toggleLive();
+      if (!mounted) return;
+      final nowLive =
+          ref.read(activeNoteStreamProvider).valueOrNull?.isLive ?? !wasLive;
+      unawaited(
+        haptics.onGoLiveActivated(
+          isLive: nowLive,
+          isMounted: () => mounted,
+        ),
+      );
+      final outcome = ref.read(liveSurfaceOutcomeProvider);
+      if (outcome != null && outcome.isPermissionDenied) {
+        _showGlassToast(
+          outcome.message ??
+              'Enable notifications in Settings to pin Live notes to your Lock Screen.',
+          actionLabel: 'Settings',
+          onAction: _lockScreenService.openNotificationSettings,
+        );
+      }
     } finally {
       _isMutating = false;
     }
@@ -260,7 +307,7 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     if (_voiceOverlayOpen || !mounted) return;
     _voiceOverlayOpen = true;
     _focusNode.unfocus();
-    HapticFeedback.selectionClick();
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
 
     try {
       final outcome = await VoiceOrbOverlay.show(context);
@@ -294,16 +341,32 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     _textController.selection = TextSelection.collapsed(
       offset: saved.content.length,
     );
+    unawaited(ref.read(odotHapticsProvider).onVoiceCommit());
     setState(() {
       _mode = OdotCardMode.action;
     });
+
+    final outcome = ref.read(liveSurfaceOutcomeProvider);
+    if (outcome != null && outcome.isPermissionDenied) {
+      _showGlassToast(
+        outcome.message ??
+            'Enable notifications in Settings to pin Live notes to your Lock Screen.',
+        actionLabel: 'Settings',
+        onAction: _lockScreenService.openNotificationSettings,
+      );
+    }
   }
 
-  void _showGlassToast(String message) {
+  void _showGlassToast(
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
     if (!mounted) return;
     final theme = ref.read(odotThemeExtensionProvider);
     final caps = ref.read(deviceCapabilitiesProvider);
-    ScaffoldMessenger.of(context)
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
@@ -311,7 +374,7 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
           elevation: 0,
           backgroundColor: Colors.transparent,
           padding: EdgeInsets.zero,
-          duration: const Duration(seconds: 3),
+          duration: Duration(seconds: actionLabel != null ? 5 : 3),
           content: OdotGlassSurface(
             borderRadius: BorderRadius.circular(18),
             blurSigma: 18,
@@ -326,9 +389,47 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
               theme.sheetBorderColor,
             ],
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Text(
-              message,
-              style: TextStyle(color: theme.buttonInk, fontSize: 13.5),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    message,
+                    style: TextStyle(color: theme.buttonInk, fontSize: 13.5),
+                  ),
+                ),
+                if (actionLabel != null && onAction != null) ...[
+                  const SizedBox(width: 10),
+                  GestureDetector(
+                    key: const ValueKey('toast_action_button'),
+                    onTap: () {
+                      messenger.hideCurrentSnackBar();
+                      onAction();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        color: theme.buttonFrostTopLeft,
+                        border: Border.all(
+                          color: theme.buttonBorderTopLeft,
+                          width: 0.9,
+                        ),
+                      ),
+                      child: Text(
+                        actionLabel,
+                        style: TextStyle(
+                          color: theme.buttonInk,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
@@ -353,6 +454,7 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
       },
       onProfileSwitched: () {
         if (!mounted) return;
+        unawaited(ref.read(odotHapticsProvider).onProfileSwitch());
         _draftSaveDebounce?.cancel();
         _hydratedProfileId = null;
       },
@@ -368,6 +470,9 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     final profiles = ref.watch(profilesStreamProvider).valueOrNull ?? const [];
     final activeProfile = ref.watch(activeProfileProvider);
     final activeNoteAsync = ref.watch(activeNoteStreamProvider);
+    final hasCompletedOnboarding =
+        ref.watch(hasCompletedOnboardingAsyncProvider) ?? true;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     _hydrateFromNoteIfNeeded(activeProfile.id, activeNoteAsync);
 
@@ -376,10 +481,12 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     final showMultiProfileName =
         profiles.length > 1 || activeProfile.name != 'Personal';
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      resizeToAvoidBottomInset: true,
-      body: AuroraBackdrop(
+    return Stack(
+      children: [
+        Scaffold(
+          backgroundColor: Colors.transparent,
+          resizeToAvoidBottomInset: true,
+          body: AuroraBackdrop(
         theme: theme,
         capabilities: caps,
         wallpaperPath: wallpaperPath,
@@ -438,6 +545,11 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
+                                          OdotLogoMark(
+                                            size: 18,
+                                            isLive: isLive,
+                                          ),
+                                          const SizedBox(width: 6),
                                           Text(
                                             'odot',
                                             style: TextStyle(
@@ -539,15 +651,19 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
                         SizedBox(
                           height: 54,
                           child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 240),
-                            switchInCurve: Curves.easeOutCubic,
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 340),
+                            switchInCurve: reduceMotion
+                                ? Curves.linear
+                                : OdotSpringCurve(),
                             switchOutCurve: Curves.easeOutCubic,
                             transitionBuilder: (child, animation) {
                               return FadeTransition(
                                 opacity: animation,
                                 child: SlideTransition(
                                   position: Tween<Offset>(
-                                    begin: const Offset(0, 0.12),
+                                    begin: const Offset(0, 0.14),
                                     end: Offset.zero,
                                   ).animate(animation),
                                   child: child,
@@ -572,6 +688,18 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
           ),
         ),
       ),
+    ),
+        if (!hasCompletedOnboarding)
+          OnboardingGlassTour(
+            theme: theme,
+            capabilities: caps,
+            onTapFeedback: () =>
+                unawaited(ref.read(odotHapticsProvider).onCardTap()),
+            onComplete: () => unawaited(
+              ref.read(noteActionsProvider).setHasCompletedOnboarding(true),
+            ),
+          ),
+      ],
     );
   }
 

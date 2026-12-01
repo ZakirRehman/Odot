@@ -21,6 +21,8 @@ class SiriCapturedNoteEvent extends VoiceBridgeEvent {
 /// Platform MethodChannel bridge for `com.alldotstudios.odot/voice_bridge`.
 abstract interface class VoiceBridgeService {
   Future<VoiceBridgeEvent?> consumePendingEvent();
+  Future<bool> canPinQuickSettingsTile();
+  Future<bool> requestAddQuickSettingsTile();
   void setListener(ValueChanged<VoiceBridgeEvent>? listener);
   void dispose();
 }
@@ -54,6 +56,32 @@ class MethodChannelVoiceBridgeService implements VoiceBridgeService {
       return null;
     } on PlatformException {
       return null;
+    }
+  }
+
+  @override
+  Future<bool> canPinQuickSettingsTile() async {
+    try {
+      return await _channel.invokeMethod<bool>('canPinQuickSettingsTile') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> requestAddQuickSettingsTile() async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'requestAddQuickSettingsTile',
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
     }
   }
 
@@ -110,12 +138,23 @@ class MethodChannelVoiceBridgeService implements VoiceBridgeService {
 class StubVoiceBridgeService implements VoiceBridgeService {
   ValueChanged<VoiceBridgeEvent>? _listener;
   VoiceBridgeEvent? pendingEvent;
+  bool canPinTile = false;
+  bool tilePinRequested = false;
 
   @override
   Future<VoiceBridgeEvent?> consumePendingEvent() async {
     final event = pendingEvent;
     pendingEvent = null;
     return event;
+  }
+
+  @override
+  Future<bool> canPinQuickSettingsTile() async => canPinTile;
+
+  @override
+  Future<bool> requestAddQuickSettingsTile() async {
+    tilePinRequested = true;
+    return canPinTile;
   }
 
   @override

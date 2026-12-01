@@ -1,5 +1,6 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:odot/core/capabilities/device_capabilities.dart';
 import 'package:odot/core/theme/glass_surface.dart';
@@ -7,6 +8,7 @@ import 'package:odot/core/theme/odot_palette.dart';
 import 'package:odot/core/theme/odot_theme_ext.dart';
 import 'package:odot/domain/voice/local_stt_service.dart';
 import 'package:odot/presentation/providers/theme_provider.dart';
+import 'package:odot/presentation/widgets/odot_logo_mark.dart';
 
 /// Result returned when [VoiceOrbOverlay] dismisses.
 @immutable
@@ -47,18 +49,24 @@ class VoiceOrbOverlay extends ConsumerStatefulWidget {
   ConsumerState<VoiceOrbOverlay> createState() => _VoiceOrbOverlayState();
 }
 
-class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay> {
+class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay>
+    with SingleTickerProviderStateMixin {
   String _partialTranscript = '';
   double _soundLevel = 0.0;
   bool _isListening = false;
   bool _isClosed = false;
   bool _isFinishing = false;
   late final LocalSttService _sttService;
+  late final AnimationController _autoFinishController;
 
   @override
   void initState() {
     super.initState();
     _sttService = ref.read(localSttServiceProvider);
+    _autoFinishController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1500),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_isClosed) {
         _beginListening();
@@ -70,6 +78,7 @@ class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay> {
   void dispose() {
     final shouldCancel = !_isClosed;
     _isClosed = true;
+    _autoFinishController.dispose();
     if (shouldCancel) {
       _sttService.cancelListening();
     }
@@ -86,6 +95,12 @@ class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay> {
         setState(() {
           _partialTranscript = partial;
         });
+        if (partial.trim().isNotEmpty &&
+            !MediaQuery.disableAnimationsOf(context)) {
+          _autoFinishController.forward(from: 0.0);
+        } else {
+          _autoFinishController.stop();
+        }
       },
       onFinalResult: (finalText) {
         if (finalText.trim().isEmpty) {
@@ -126,7 +141,7 @@ class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay> {
   Future<void> _finishTap() async {
     if (_isClosed || _isFinishing) return;
     _isFinishing = true;
-    HapticFeedback.lightImpact();
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
     try {
       await _sttService.stopListening();
       if (!mounted || _isClosed) return;
@@ -142,7 +157,7 @@ class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay> {
 
   Future<void> _cancelTap() async {
     if (_isClosed) return;
-    HapticFeedback.selectionClick();
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
     await _sttService.cancelListening();
     _closeWith(const VoiceOverlayCancelled());
   }
@@ -150,6 +165,7 @@ class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay> {
   void _closeWith(VoiceOverlayOutcome outcome) {
     if (_isClosed || !mounted) return;
     _isClosed = true;
+    _autoFinishController.stop();
     Navigator.of(context).pop(outcome);
   }
 
@@ -261,6 +277,9 @@ class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay> {
                   child: _ReactiveVoiceOrb(
                     soundLevel: _soundLevel,
                     isListening: _isListening,
+                    autoFinishProgress: _partialTranscript.trim().isNotEmpty
+                        ? _autoFinishController
+                        : null,
                     theme: theme,
                     capabilities: caps,
                   ),
@@ -271,8 +290,10 @@ class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay> {
 
             // Live raw -> logical cleaned preview
             AnimatedSize(
-              duration: const Duration(milliseconds: 160),
-              curve: Curves.easeOutCubic,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 240),
+              curve: OdotSpringCurve(),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -357,30 +378,45 @@ class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: GestureDetector(
-                    key: const ValueKey('voice_done_button'),
-                    onTap: _finishTap,
-                    child: OdotGlassSurface(
-                      height: 48,
-                      enableBlur: false,
-                      capabilities: caps,
-                      borderRadius: BorderRadius.circular(999),
-                      baseTint: theme.donePillBaseTint,
-                      gradientColors: [
-                        theme.donePillTopLeft,
-                        theme.donePillBottomRight,
-                      ],
-                      borderColors: [
-                        theme.donePillBorderTopLeft,
-                        theme.donePillBorderBottomRight,
-                      ],
-                      child: Center(
-                        child: Text(
-                          'Use Note',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: theme.buttonInk,
+                  child: Semantics(
+                    button: true,
+                    label: 'Done and insert voice note',
+                    child: GestureDetector(
+                      key: const ValueKey('voice_done_button'),
+                      onTap: _finishTap,
+                      child: OdotGlassSurface(
+                        height: 48,
+                        enableBlur: false,
+                        capabilities: caps,
+                        borderRadius: BorderRadius.circular(999),
+                        baseTint: theme.donePillBaseTint,
+                        gradientColors: [
+                          theme.donePillTopLeft,
+                          theme.donePillBottomRight,
+                        ],
+                        borderColors: [
+                          theme.donePillBorderTopLeft,
+                          theme.donePillBorderBottomRight,
+                        ],
+                        child: Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.check_rounded,
+                                size: 17,
+                                color: theme.buttonInk,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Insert',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.buttonInk,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -402,20 +438,24 @@ class _ReactiveVoiceOrb extends StatelessWidget {
   const _ReactiveVoiceOrb({
     required this.soundLevel,
     required this.isListening,
+    this.autoFinishProgress,
     required this.theme,
     required this.capabilities,
   });
 
   final double soundLevel;
   final bool isListening;
+  final Animation<double>? autoFinishProgress;
   final OdotThemeExtension theme;
   final DeviceCapabilities capabilities;
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final outerScale = isListening ? 1.0 + (soundLevel * 0.44) : 1.0;
     final midScale = isListening ? 1.0 + (soundLevel * 0.28) : 1.0;
     final innerScale = isListening ? 1.0 + (soundLevel * 0.14) : 1.0;
+    final ringCurve = reduceMotion ? Curves.linear : OdotSpringCurve();
 
     return SizedBox(
       width: 132,
@@ -425,8 +465,10 @@ class _ReactiveVoiceOrb extends StatelessWidget {
         children: [
           // Outer Studio Crimson acoustic pulse ring (#E12222)
           AnimatedScale(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOut,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 140),
+            curve: ringCurve,
             scale: outerScale,
             child: Container(
               width: 108,
@@ -453,8 +495,10 @@ class _ReactiveVoiceOrb extends StatelessWidget {
 
           // Middle Orchid Magenta specular pulse ring (#EC72F7)
           AnimatedScale(
-            duration: const Duration(milliseconds: 105),
-            curve: Curves.easeOut,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 120),
+            curve: ringCurve,
             scale: midScale,
             child: Container(
               width: 96,
@@ -479,8 +523,10 @@ class _ReactiveVoiceOrb extends StatelessWidget {
 
           // Inner Electric Violet harmonic ring (#8A38D9)
           AnimatedScale(
-            duration: const Duration(milliseconds: 90),
-            curve: Curves.easeOut,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 105),
+            curve: ringCurve,
             scale: innerScale,
             child: Container(
               width: 85,
@@ -496,6 +542,29 @@ class _ReactiveVoiceOrb extends StatelessWidget {
               ),
             ),
           ),
+
+          // 1.5s auto-finish progress ring after last detected speech
+          if (isListening && autoFinishProgress != null && !reduceMotion)
+            SizedBox(
+              width: 84,
+              height: 84,
+              child: AnimatedBuilder(
+                animation: autoFinishProgress!,
+                builder: (context, _) {
+                  final progress = autoFinishProgress!.value.clamp(0.0, 1.0);
+                  if (progress <= 0.0) return const SizedBox.shrink();
+                  return CircularProgressIndicator(
+                    key: const ValueKey('voice_auto_finish_ring'),
+                    value: progress,
+                    strokeWidth: 2.2,
+                    backgroundColor: Colors.transparent,
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      OdotGlassPalette.orchidMagenta,
+                    ),
+                  );
+                },
+              ),
+            ),
 
           // Center 76x76 frosted glass orb
           OdotGlassSurface(

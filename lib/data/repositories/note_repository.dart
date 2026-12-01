@@ -4,6 +4,19 @@ import 'package:odot/data/database/app_database.dart';
 import 'package:odot/domain/models/note_model.dart';
 import 'package:odot/domain/models/profile_model.dart';
 
+/// Immutable snapshot used for `.odot` JSON backup export & transactional restore.
+class OdotBackupSnapshot {
+  const OdotBackupSnapshot({
+    required this.profiles,
+    required this.notes,
+    required this.preferences,
+  });
+
+  final List<ProfileModel> profiles;
+  final List<NoteModel> notes;
+  final AppPreferencesModel preferences;
+}
+
 /// Local repository contract enforcing the strict "one active note per
 /// profile" domain constraint, archive/trash lifecycle, and local preferences.
 abstract interface class NoteRepository {
@@ -37,6 +50,10 @@ abstract interface class NoteRepository {
   Future<void> updateWallpaperPath(String? path);
   Future<void> updateQuickStartKeyboard(bool enabled);
   Future<void> updateAutoGoLiveOnVoice(bool enabled);
+  Future<void> updateHasCompletedOnboarding(bool completed);
+  Future<void> updateHapticsEnabled(bool enabled);
+  Future<OdotBackupSnapshot> exportSnapshot();
+  Future<void> importSnapshot(OdotBackupSnapshot snapshot);
 }
 
 /// Drift/SQLite implementation of [NoteRepository] used on iOS, Android, and desktop.
@@ -75,6 +92,8 @@ class DriftNoteRepository implements NoteRepository {
         wallpaperPath: row.wallpaperPath,
         quickStartKeyboard: row.quickStartKeyboard,
         autoGoLiveOnVoice: row.autoGoLiveOnVoice,
+        hasCompletedOnboarding: row.hasCompletedOnboarding,
+        hapticsEnabled: row.hapticsEnabled,
       );
     });
   }
@@ -384,6 +403,118 @@ class DriftNoteRepository implements NoteRepository {
     await (_db.update(_db.appPreferences)..where((t) => t.id.equals(1))).write(
       AppPreferencesCompanion(autoGoLiveOnVoice: Value(enabled)),
     );
+  }
+
+  @override
+  Future<void> updateHasCompletedOnboarding(bool completed) async {
+    await (_db.update(_db.appPreferences)..where((t) => t.id.equals(1))).write(
+      AppPreferencesCompanion(hasCompletedOnboarding: Value(completed)),
+    );
+  }
+
+  @override
+  Future<void> updateHapticsEnabled(bool enabled) async {
+    await (_db.update(_db.appPreferences)..where((t) => t.id.equals(1))).write(
+      AppPreferencesCompanion(hapticsEnabled: Value(enabled)),
+    );
+  }
+
+  @override
+  Future<OdotBackupSnapshot> exportSnapshot() async {
+    final profileRows = await (_db.select(_db.profiles)
+          ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+        .get();
+    final noteRows = await (_db.select(_db.notes)
+          ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+        .get();
+    final prefRow = await (_db.select(_db.appPreferences)
+          ..where((t) => t.id.equals(1)))
+        .getSingleOrNull();
+
+    final prefs = prefRow == null
+        ? const AppPreferencesModel(
+            activeProfileId: 1,
+            fontStyle: OdotFontStyle.sans,
+          )
+        : AppPreferencesModel(
+            activeProfileId: prefRow.activeProfileId,
+            fontStyle: OdotFontStyle.fromId(prefRow.fontStyle),
+            wallpaperPath: prefRow.wallpaperPath,
+            quickStartKeyboard: prefRow.quickStartKeyboard,
+            autoGoLiveOnVoice: prefRow.autoGoLiveOnVoice,
+            hasCompletedOnboarding: prefRow.hasCompletedOnboarding,
+            hapticsEnabled: prefRow.hapticsEnabled,
+          );
+
+    return OdotBackupSnapshot(
+      profiles: profileRows.map(_mapProfile).toList(growable: false),
+      notes: noteRows.map(_mapNote).toList(growable: false),
+      preferences: prefs,
+    );
+  }
+
+  @override
+  Future<void> importSnapshot(OdotBackupSnapshot snapshot) async {
+    await _db.transaction(() async {
+      await _db.delete(_db.notes).go();
+      await _db.delete(_db.profiles).go();
+
+      for (final profile in snapshot.profiles) {
+        await _db.into(_db.profiles).insert(
+              ProfilesCompanion.insert(
+                id: Value(profile.id),
+                name: profile.name,
+                themeId: Value(profile.themePreset.id),
+                createdAt: Value(profile.createdAt),
+              ),
+              mode: InsertMode.insertOrReplace,
+            );
+      }
+
+      // Enforce at most one active note per profile on import as well.
+      final seenActiveProfiles = <int>{};
+      for (final note in snapshot.notes) {
+        var status = note.status;
+        var isLive = note.isLive;
+        if (status == NoteStatus.active) {
+          if (seenActiveProfiles.contains(note.profileId)) {
+            status = NoteStatus.archived;
+            isLive = false;
+          } else {
+            seenActiveProfiles.add(note.profileId);
+          }
+        } else {
+          isLive = false;
+        }
+        await _db.into(_db.notes).insert(
+              NotesCompanion.insert(
+                id: Value(note.id),
+                profileId: note.profileId,
+                content: note.content,
+                status: Value(status.value),
+                isLive: Value(isLive),
+                createdAt: Value(note.createdAt),
+                updatedAt: Value(note.updatedAt),
+              ),
+              mode: InsertMode.insertOrReplace,
+            );
+      }
+
+      final prefs = snapshot.preferences;
+      await _db.into(_db.appPreferences).insert(
+            AppPreferencesCompanion.insert(
+              id: const Value(1),
+              activeProfileId: Value(prefs.activeProfileId),
+              fontStyle: Value(prefs.fontStyle.id),
+              wallpaperPath: Value(prefs.wallpaperPath),
+              quickStartKeyboard: Value(prefs.quickStartKeyboard),
+              autoGoLiveOnVoice: Value(prefs.autoGoLiveOnVoice),
+              hasCompletedOnboarding: Value(prefs.hasCompletedOnboarding),
+              hapticsEnabled: Value(prefs.hapticsEnabled),
+            ),
+            mode: InsertMode.insertOrReplace,
+          );
+    });
   }
 
   NoteModel _mapNote(Note row) {

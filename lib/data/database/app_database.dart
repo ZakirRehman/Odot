@@ -39,6 +39,10 @@ class AppPreferences extends Table {
       boolean().withDefault(const Constant(true))();
   BoolColumn get autoGoLiveOnVoice =>
       boolean().withDefault(const Constant(false))();
+  BoolColumn get hasCompletedOnboarding =>
+      boolean().withDefault(const Constant(false))();
+  BoolColumn get hapticsEnabled =>
+      boolean().withDefault(const Constant(true))();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -53,7 +57,7 @@ class AppDatabase extends _$AppDatabase {
       : super(DatabaseConnection(executor, closeStreamsSynchronously: true));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -64,6 +68,13 @@ class AppDatabase extends _$AppDatabase {
         onUpgrade: (Migrator m, int from, int to) async {
           if (from < 2) {
             await m.addColumn(appPreferences, appPreferences.autoGoLiveOnVoice);
+          }
+          if (from < 3) {
+            await m.addColumn(
+              appPreferences,
+              appPreferences.hasCompletedOnboarding,
+            );
+            await m.addColumn(appPreferences, appPreferences.hapticsEnabled);
           }
         },
         beforeOpen: (OpeningDetails details) async {

@@ -31,6 +31,7 @@ void main() {
         appDatabaseProvider.overrideWithValue(db),
         lockScreenServiceProvider.overrideWithValue(lockService),
         homeWidgetServiceProvider.overrideWithValue(widgetService),
+        hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
       ],
       child: const OdotApp(),
     );
@@ -77,7 +78,8 @@ void main() {
 
     // Toggle Go Live -> ● Live
     await tester.tap(find.byKey(const ValueKey('go_live_button')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
 
     expect(find.text('Live'), findsOneWidget);
     expect(find.text('Pinned to lock screen'), findsOneWidget);
@@ -86,14 +88,18 @@ void main() {
 
     // Tap committed card -> re-enters Edit Mode
     await tester.tap(find.byKey(const ValueKey('committed_note_tap_target')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const ValueKey('note_text_field')), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
 
     // Tap Done -> back to Action Mode, then Archive note
     await tester.tap(find.byKey(const ValueKey('done_button')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.tap(find.byKey(const ValueKey('archive_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
 
     // Card resets to empty Edit Mode and Live session ends
@@ -306,6 +312,7 @@ void main() {
             appDatabaseProvider.overrideWithValue(db),
             lockScreenServiceProvider.overrideWithValue(lockService),
             homeWidgetServiceProvider.overrideWithValue(widgetService),
+            hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
           ],
           child: const OdotApp(),
         ),
@@ -357,7 +364,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('go_live_button')));
     await tester.tap(find.byKey(const ValueKey('go_live_button')));
     await tester.tap(find.byKey(const ValueKey('go_live_button')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
 
     expect(find.text('Live'), findsOneWidget);
     expect(lockService.currentLiveNote?.isLive, isTrue);
@@ -425,6 +433,69 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await disposeTestApp(tester);
+  });
+
+  testWidgets(
+      'Go Live permission denied reverts live state and shows glass toast with Settings action',
+      (tester) async {
+    await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('note_text_field')),
+      'Pin reminder',
+    );
+    await tester.tap(find.byKey(const ValueKey('done_button')));
+    await tester.pumpAndSettle();
+
+    lockService.nextOutcome = const LiveSurfaceOutcome(
+      status: LiveSurfaceStatus.permissionDenied,
+      message: 'Enable notifications in Settings to pin Live notes.',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('go_live_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Go Live'), findsOneWidget);
+    expect(find.text('Live'), findsNothing);
+    expect(
+      find.text('Enable notifications in Settings to pin Live notes.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('toast_action_button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('toast_action_button')));
+    await tester.pumpAndSettle();
+    expect(lockService.openedSettings, isTrue);
+
+    await disposeTestApp(tester);
+  });
+
+  testWidgets('Stop Live notification action clears Live state cleanly',
+      (tester) async {
+    await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('note_text_field')),
+      'Active live note',
+    );
+    await tester.tap(find.byKey(const ValueKey('done_button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('go_live_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Live'), findsOneWidget);
+
+    lockService.simulateStopLiveFromNotification();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Go Live'), findsOneWidget);
+    expect(lockService.currentLiveNote, isNull);
+    expect(widgetService.lastSyncedNote?.isLive, isFalse);
+
     await disposeTestApp(tester);
   });
 }

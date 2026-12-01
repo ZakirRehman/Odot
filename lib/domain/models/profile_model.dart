@@ -40,6 +40,8 @@ class AppPreferencesModel {
     this.wallpaperPath,
     this.quickStartKeyboard = true,
     this.autoGoLiveOnVoice = false,
+    this.hasCompletedOnboarding = false,
+    this.hapticsEnabled = true,
   });
 
   final int activeProfileId;
@@ -47,6 +49,8 @@ class AppPreferencesModel {
   final String? wallpaperPath;
   final bool quickStartKeyboard;
   final bool autoGoLiveOnVoice;
+  final bool hasCompletedOnboarding;
+  final bool hapticsEnabled;
 
   AppPreferencesModel copyWith({
     int? activeProfileId,
@@ -55,6 +59,8 @@ class AppPreferencesModel {
     bool clearWallpaperPath = false,
     bool? quickStartKeyboard,
     bool? autoGoLiveOnVoice,
+    bool? hasCompletedOnboarding,
+    bool? hapticsEnabled,
   }) {
     return AppPreferencesModel(
       activeProfileId: activeProfileId ?? this.activeProfileId,
@@ -63,6 +69,9 @@ class AppPreferencesModel {
           clearWallpaperPath ? null : (wallpaperPath ?? this.wallpaperPath),
       quickStartKeyboard: quickStartKeyboard ?? this.quickStartKeyboard,
       autoGoLiveOnVoice: autoGoLiveOnVoice ?? this.autoGoLiveOnVoice,
+      hasCompletedOnboarding:
+          hasCompletedOnboarding ?? this.hasCompletedOnboarding,
+      hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
     );
   }
 }

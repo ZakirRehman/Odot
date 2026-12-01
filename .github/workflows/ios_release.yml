@@ -10,7 +10,7 @@ on:
 jobs:
   ios-release:
     name: Build & Test iOS Release
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}

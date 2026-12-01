@@ -17,6 +17,26 @@
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		B10000012EC3DD0100000001 /* LiveSurfaceBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000112EC3DD0100000001 /* LiveSurfaceBridge.swift */; };
+		B10000022EC3DD0100000001 /* OdotNoteAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000122EC3DD0100000001 /* OdotNoteAttributes.swift */; };
+		B10000042EC3DD0100000001 /* OdotVoiceHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000142EC3DD0100000001 /* OdotVoiceHandoff.swift */; };
+		B10000052EC3DD0100000001 /* BackupBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000152EC3DD0100000001 /* BackupBridge.swift */; };
+		C10000012EC3DD0100000001 /* OdotWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000112EC3DD0100000001 /* OdotWidgetsBundle.swift */; };
+		C10000022EC3DD0100000001 /* OdotNoteWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000122EC3DD0100000001 /* OdotNoteWidget.swift */; };
+		C10000032EC3DD0100000001 /* OdotLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000132EC3DD0100000001 /* OdotLiveActivityWidget.swift */; };
+		C10000042EC3DD0100000001 /* OdotNoteAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000122EC3DD0100000001 /* OdotNoteAttributes.swift */; };
+		C10000092EC3DD0100000001 /* OdotVoiceHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000142EC3DD0100000001 /* OdotVoiceHandoff.swift */; };
+		C100001A2EC3DD0100000001 /* OdotVoiceControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000192EC3DD0100000001 /* OdotVoiceControl.swift */; };
+		C10000052EC3DD0100000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C10000142EC3DD0100000001 /* Assets.xcassets */; };
+		C10000062EC3DD0100000001 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C10000152EC3DD0100000001 /* WidgetKit.framework */; };
+		C10000072EC3DD0100000001 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C10000162EC3DD0100000001 /* SwiftUI.framework */; };
+		C10000082EC3DD0100000001 /* OdotWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C10000202EC3DD0100000001 /* OdotWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D10000012EC3DD0100000001 /* NotificationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000112EC3DD0100000001 /* NotificationViewController.swift */; };
+		D10000022EC3DD0100000001 /* OdotNoteAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000122EC3DD0100000001 /* OdotNoteAttributes.swift */; };
+		D10000032EC3DD0100000001 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D10000122EC3DD0100000001 /* UserNotifications.framework */; };
+		D10000042EC3DD0100000001 /* UserNotificationsUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D10000132EC3DD0100000001 /* UserNotificationsUI.framework */; };
+		D10000052EC3DD0100000001 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C10000162EC3DD0100000001 /* SwiftUI.framework */; };
+		D10000062EC3DD0100000001 /* OdotLiveNotificationExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D10000202EC3DD0100000001 /* OdotLiveNotificationExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,6 +46,20 @@
 			proxyType = 1;
 			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
 			remoteInfo = Runner;
+		};
+		C10000412EC3DD0100000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C10000302EC3DD0100000001;
+			remoteInfo = OdotWidgets;
+		};
+		D10000412EC3DD0100000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D10000302EC3DD0100000001;
+			remoteInfo = OdotLiveNotificationExtension;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -38,6 +72,18 @@
 			files = (
 			);
 			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E10000012EC3DD0100000001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C10000082EC3DD0100000001 /* OdotWidgets.appex in Embed Foundation Extensions */,
+				D10000062EC3DD0100000001 /* OdotLiveNotificationExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -61,6 +107,27 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000112EC3DD0100000001 /* LiveSurfaceBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSurfaceBridge.swift; sourceTree = "<group>"; };
+		B10000122EC3DD0100000001 /* OdotNoteAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OdotNoteAttributes.swift; sourceTree = "<group>"; };
+		B10000132EC3DD0100000001 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
+		B10000142EC3DD0100000001 /* OdotVoiceHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OdotVoiceHandoff.swift; sourceTree = "<group>"; };
+		B10000152EC3DD0100000001 /* BackupBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupBridge.swift; sourceTree = "<group>"; };
+		C10000112EC3DD0100000001 /* OdotWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OdotWidgetsBundle.swift; sourceTree = "<group>"; };
+		C10000122EC3DD0100000001 /* OdotNoteWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OdotNoteWidget.swift; sourceTree = "<group>"; };
+		C10000132EC3DD0100000001 /* OdotLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OdotLiveActivityWidget.swift; sourceTree = "<group>"; };
+		C10000192EC3DD0100000001 /* OdotVoiceControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OdotVoiceControl.swift; sourceTree = "<group>"; };
+		C10000142EC3DD0100000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C10000152EC3DD0100000001 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		C10000162EC3DD0100000001 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		C10000172EC3DD0100000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C10000182EC3DD0100000001 /* OdotWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OdotWidgets.entitlements; sourceTree = "<group>"; };
+		C10000202EC3DD0100000001 /* OdotWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OdotWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D10000112EC3DD0100000001 /* NotificationViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationViewController.swift; sourceTree = "<group>"; };
+		D10000122EC3DD0100000001 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
+		D10000132EC3DD0100000001 /* UserNotificationsUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotificationsUI.framework; path = System/Library/Frameworks/UserNotificationsUI.framework; sourceTree = SDKROOT; };
+		D10000142EC3DD0100000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		D10000152EC3DD0100000001 /* OdotLiveNotificationExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OdotLiveNotificationExtension.entitlements; sourceTree = "<group>"; };
+		D10000202EC3DD0100000001 /* OdotLiveNotificationExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OdotLiveNotificationExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -69,6 +136,25 @@
 			buildActionMask = 2147483647;
 			files = (
 				78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C10000312EC3DD0100000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C10000062EC3DD0100000001 /* WidgetKit.framework in Frameworks */,
+				C10000072EC3DD0100000001 /* SwiftUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000312EC3DD0100000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D10000032EC3DD0100000001 /* UserNotifications.framework in Frameworks */,
+				D10000042EC3DD0100000001 /* UserNotificationsUI.framework in Frameworks */,
+				D10000052EC3DD0100000001 /* SwiftUI.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -100,6 +186,10 @@
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
+				B10000302EC3DD0100000001 /* Shared */,
+				C10000252EC3DD0100000001 /* OdotWidgets */,
+				D10000252EC3DD0100000001 /* OdotLiveNotificationExtension */,
+				E10000102EC3DD0100000001 /* Frameworks */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 			);
@@ -110,6 +200,8 @@
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
+				C10000202EC3DD0100000001 /* OdotWidgets.appex */,
+				D10000202EC3DD0100000001 /* OdotLiveNotificationExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -121,14 +213,61 @@
 				97C146FD1CF9000F007C117D /* Assets.xcassets */,
 				97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */,
 				97C147021CF9000F007C117D /* Info.plist */,
+				B10000132EC3DD0100000001 /* Runner.entitlements */,
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				A1B2C3D42EC3CC0700C636F3 /* CaptureOdotIntent.swift */,
+				B10000112EC3DD0100000001 /* LiveSurfaceBridge.swift */,
+				B10000152EC3DD0100000001 /* BackupBridge.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		B10000302EC3DD0100000001 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				B10000122EC3DD0100000001 /* OdotNoteAttributes.swift */,
+				B10000142EC3DD0100000001 /* OdotVoiceHandoff.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		C10000252EC3DD0100000001 /* OdotWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				C10000112EC3DD0100000001 /* OdotWidgetsBundle.swift */,
+				C10000122EC3DD0100000001 /* OdotNoteWidget.swift */,
+				C10000132EC3DD0100000001 /* OdotLiveActivityWidget.swift */,
+				C10000192EC3DD0100000001 /* OdotVoiceControl.swift */,
+				C10000142EC3DD0100000001 /* Assets.xcassets */,
+				C10000172EC3DD0100000001 /* Info.plist */,
+				C10000182EC3DD0100000001 /* OdotWidgets.entitlements */,
+			);
+			path = OdotWidgets;
+			sourceTree = "<group>";
+		};
+		D10000252EC3DD0100000001 /* OdotLiveNotificationExtension */ = {
+			isa = PBXGroup;
+			children = (
+				D10000112EC3DD0100000001 /* NotificationViewController.swift */,
+				D10000142EC3DD0100000001 /* Info.plist */,
+				D10000152EC3DD0100000001 /* OdotLiveNotificationExtension.entitlements */,
+			);
+			path = OdotLiveNotificationExtension;
+			sourceTree = "<group>";
+		};
+		E10000102EC3DD0100000001 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				C10000152EC3DD0100000001 /* WidgetKit.framework */,
+				C10000162EC3DD0100000001 /* SwiftUI.framework */,
+				D10000122EC3DD0100000001 /* UserNotifications.framework */,
+				D10000132EC3DD0100000001 /* UserNotificationsUI.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -160,11 +299,14 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				E10000012EC3DD0100000001 /* Embed Foundation Extensions */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C10000402EC3DD0100000001 /* PBXTargetDependency */,
+				D10000402EC3DD0100000001 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -173,6 +315,40 @@
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
+		};
+		C10000302EC3DD0100000001 /* OdotWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C10000502EC3DD0100000001 /* Build configuration list for PBXNativeTarget "OdotWidgets" */;
+			buildPhases = (
+				C10000322EC3DD0100000001 /* Sources */,
+				C10000312EC3DD0100000001 /* Frameworks */,
+				C10000332EC3DD0100000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OdotWidgets;
+			productName = OdotWidgets;
+			productReference = C10000202EC3DD0100000001 /* OdotWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		D10000302EC3DD0100000001 /* OdotLiveNotificationExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D10000502EC3DD0100000001 /* Build configuration list for PBXNativeTarget "OdotLiveNotificationExtension" */;
+			buildPhases = (
+				D10000322EC3DD0100000001 /* Sources */,
+				D10000312EC3DD0100000001 /* Frameworks */,
+				D10000332EC3DD0100000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OdotLiveNotificationExtension;
+			productName = OdotLiveNotificationExtension;
+			productReference = D10000202EC3DD0100000001 /* OdotLiveNotificationExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -191,6 +367,14 @@
 					97C146ED1CF9000F007C117D = {
 						CreatedOnToolsVersion = 7.3.1;
 						LastSwiftMigration = 1100;
+					};
+					C10000302EC3DD0100000001 = {
+						CreatedOnToolsVersion = 15.0;
+						ProvisioningStyle = Automatic;
+					};
+					D10000302EC3DD0100000001 = {
+						CreatedOnToolsVersion = 15.0;
+						ProvisioningStyle = Automatic;
 					};
 				};
 			};
@@ -212,6 +396,8 @@
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
+				C10000302EC3DD0100000001 /* OdotWidgets */,
+				D10000302EC3DD0100000001 /* OdotLiveNotificationExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -232,6 +418,21 @@
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C10000332EC3DD0100000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C10000052EC3DD0100000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000332EC3DD0100000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -288,6 +489,32 @@
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				A1B2C3D42EC3CC0800C636F3 /* CaptureOdotIntent.swift in Sources */,
+				B10000012EC3DD0100000001 /* LiveSurfaceBridge.swift in Sources */,
+				B10000022EC3DD0100000001 /* OdotNoteAttributes.swift in Sources */,
+				B10000042EC3DD0100000001 /* OdotVoiceHandoff.swift in Sources */,
+				B10000052EC3DD0100000001 /* BackupBridge.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C10000322EC3DD0100000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C10000012EC3DD0100000001 /* OdotWidgetsBundle.swift in Sources */,
+				C10000022EC3DD0100000001 /* OdotNoteWidget.swift in Sources */,
+				C10000032EC3DD0100000001 /* OdotLiveActivityWidget.swift in Sources */,
+				C10000042EC3DD0100000001 /* OdotNoteAttributes.swift in Sources */,
+				C10000092EC3DD0100000001 /* OdotVoiceHandoff.swift in Sources */,
+				C100001A2EC3DD0100000001 /* OdotVoiceControl.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000322EC3DD0100000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D10000012EC3DD0100000001 /* NotificationViewController.swift in Sources */,
+				D10000022EC3DD0100000001 /* OdotNoteAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -298,6 +525,16 @@
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
 			targetProxy = 331C8085294A63A400263BE5 /* PBXContainerItemProxy */;
+		};
+		C10000402EC3DD0100000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C10000302EC3DD0100000001 /* OdotWidgets */;
+			targetProxy = C10000412EC3DD0100000001 /* PBXContainerItemProxy */;
+		};
+		D10000402EC3DD0100000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D10000302EC3DD0100000001 /* OdotLiveNotificationExtension */;
+			targetProxy = D10000412EC3DD0100000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -380,6 +617,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_APPINTENTS_DEPLOYMENT_AWARE_PROCESSING = NO;
 				ENABLE_BITCODE = NO;
@@ -392,6 +630,8 @@
 					"$(inherited)",
 					"-weak_framework",
 					AppIntents,
+					"-weak_framework",
+					ActivityKit,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.alldotstudios.odot;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -567,6 +807,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_APPINTENTS_DEPLOYMENT_AWARE_PROCESSING = NO;
 				ENABLE_BITCODE = NO;
@@ -579,6 +820,8 @@
 					"$(inherited)",
 					"-weak_framework",
 					AppIntents,
+					"-weak_framework",
+					ActivityKit,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.alldotstudios.odot;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -595,6 +838,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_APPINTENTS_DEPLOYMENT_AWARE_PROCESSING = NO;
 				ENABLE_BITCODE = NO;
@@ -607,6 +851,8 @@
 					"$(inherited)",
 					"-weak_framework",
 					AppIntents,
+					"-weak_framework",
+					ActivityKit,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.alldotstudios.odot;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -615,6 +861,190 @@
 				VERSIONING_SYSTEM = "apple-generic";
 			};
 			name = Release;
+		};
+		C10000512EC3DD0100000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = OdotWidgets/OdotWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				ENABLE_APPINTENTS_DEPLOYMENT_AWARE_PROCESSING = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OdotWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					AppIntents,
+					"-weak_framework",
+					ActivityKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.alldotstudios.odot.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C10000522EC3DD0100000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = OdotWidgets/OdotWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				ENABLE_APPINTENTS_DEPLOYMENT_AWARE_PROCESSING = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OdotWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					AppIntents,
+					"-weak_framework",
+					ActivityKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.alldotstudios.odot.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		C10000532EC3DD0100000001 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = OdotWidgets/OdotWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				ENABLE_APPINTENTS_DEPLOYMENT_AWARE_PROCESSING = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OdotWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					AppIntents,
+					"-weak_framework",
+					ActivityKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.alldotstudios.odot.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Profile;
+		};
+		D10000512EC3DD0100000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = OdotLiveNotificationExtension/OdotLiveNotificationExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OdotLiveNotificationExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.alldotstudios.odot.live-notification";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D10000522EC3DD0100000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = OdotLiveNotificationExtension/OdotLiveNotificationExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OdotLiveNotificationExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.alldotstudios.odot.live-notification";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		D10000532EC3DD0100000001 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = OdotLiveNotificationExtension/OdotLiveNotificationExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OdotLiveNotificationExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.alldotstudios.odot.live-notification";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Profile;
 		};
 /* End XCBuildConfiguration section */
 
@@ -645,6 +1075,26 @@
 				97C147061CF9000F007C117D /* Debug */,
 				97C147071CF9000F007C117D /* Release */,
 				249021D4217E4FDB00AE95B9 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C10000502EC3DD0100000001 /* Build configuration list for PBXNativeTarget "OdotWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C10000512EC3DD0100000001 /* Debug */,
+				C10000522EC3DD0100000001 /* Release */,
+				C10000532EC3DD0100000001 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D10000502EC3DD0100000001 /* Build configuration list for PBXNativeTarget "OdotLiveNotificationExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D10000512EC3DD0100000001 /* Debug */,
+				D10000522EC3DD0100000001 /* Release */,
+				D10000532EC3DD0100000001 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -25,6 +25,12 @@ class _FakeLocalSttService implements LocalSttService {
   SttFailure? failOnStartWith;
   bool cancelled = false;
   bool stopped = false;
+  int preWarmCount = 0;
+
+  @override
+  Future<void> preWarm() async {
+    preWarmCount++;
+  }
 
   @override
   Future<bool> startListening({
@@ -101,6 +107,7 @@ void main() {
         voiceBridgeServiceProvider.overrideWithValue(voiceBridge),
         lockScreenServiceProvider.overrideWithValue(lockService),
         homeWidgetServiceProvider.overrideWithValue(widgetService),
+        hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
       ],
       child: const OdotApp(),
     );
@@ -135,6 +142,14 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Grab coffee beans'), findsOneWidget);
+    expect(find.byKey(const ValueKey('voice_done_button')), findsOneWidget);
+    expect(find.text('Insert'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.byKey(const ValueKey('voice_auto_finish_ring')),
+      findsOneWidget,
+    );
 
     // Finalize transcript -> updates main card & transitions to Action Mode
     fakeStt.emitFinal('um hey o dot remind me to uh grab coffee beans please');
@@ -169,7 +184,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('voice_orb_button')));
     await tester.pumpAndSettle();
     fakeStt.emitFinal('oh dot make a note to pack charger');
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
 
     expect(find.text('Pack charger'), findsOneWidget);
     expect(find.text('Live'), findsOneWidget);
@@ -212,7 +228,8 @@ void main() {
     voiceBridge.simulateEvent(
       const SiriCapturedNoteEvent('hey odot remind me to call Alex go live'),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
 
     expect(find.text('Call Alex'), findsOneWidget);
     expect(find.text('Live'), findsOneWidget);
@@ -220,14 +237,17 @@ void main() {
 
     // Quick Settings Tile / deep-link event opens VoiceOrbOverlay and tap-to-finish commits
     voiceBridge.simulateEvent(const LaunchVoiceOrbEvent());
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const ValueKey('voice_orb_overlay')), findsOneWidget);
 
     fakeStt.emitPartial('um add a note to water the fern', level: 0.8);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
 
     await tester.tap(find.byKey(const ValueKey('voice_orb_center_trigger')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
 
     expect(fakeStt.stopped, isTrue);
     expect(find.byKey(const ValueKey('voice_orb_overlay')), findsNothing);
@@ -276,6 +296,7 @@ void main() {
           voiceBridgeServiceProvider.overrideWithValue(voiceBridge),
           lockScreenServiceProvider.overrideWithValue(lockService),
           homeWidgetServiceProvider.overrideWithValue(widgetService),
+          hasCompletedOnboardingAsyncProvider.overrideWithValue(true),
         ],
         child: const OdotApp(),
       ),
@@ -359,6 +380,37 @@ void main() {
 
     await disposeApp(tester);
   });
+
+  testWidgets(
+      'STT pre-warms on screen mount and resume, and Insert button commits immediately',
+      (tester) async {
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+    expect(fakeStt.preWarmCount, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(fakeStt.preWarmCount, 2);
+
+    await tester.tap(find.byKey(const ValueKey('voice_orb_button')));
+    await tester.pumpAndSettle();
+    fakeStt.emitPartial('first buy oat milk second call Alex', level: 0.7);
+    await tester.pump(const Duration(milliseconds: 200));
+
+    await tester.tap(find.byKey(const ValueKey('voice_done_button')));
+    await tester.pumpAndSettle();
+
+    expect(fakeStt.stopped, isTrue);
+    expect(find.byKey(const ValueKey('voice_orb_overlay')), findsNothing);
+    expect(find.text('• Buy oat milk\n• Call Alex'), findsOneWidget);
+
+    await disposeApp(tester);
+  });
 }
 
 class _SlowStartSttService implements LocalSttService {
@@ -366,6 +418,9 @@ class _SlowStartSttService implements LocalSttService {
 
   final Future<bool> _startFuture;
   bool cancelled = false;
+
+  @override
+  Future<void> preWarm() async {}
 
   @override
   Future<bool> startListening({

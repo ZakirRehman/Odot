@@ -40,6 +40,8 @@
 	<string>ODOT uses your photo library locally to set a custom Wallpaper Glass backdrop on your device.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>ODOT converts your speech into concise local notes on-device without internet access.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

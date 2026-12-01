@@ -1,11 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:odot/core/capabilities/device_capabilities.dart';
+import 'package:odot/core/haptics/odot_haptics.dart';
 import 'package:odot/core/theme/odot_theme_ext.dart';
 import 'package:odot/data/database/app_database.dart';
 import 'package:odot/data/repositories/note_repository.dart';
+import 'package:odot/domain/backup/odot_backup_service.dart';
 import 'package:odot/domain/models/profile_model.dart';
 import 'package:odot/domain/voice/local_stt_service.dart';
 import 'package:odot/domain/voice/logic_cleaner.dart';
+import 'package:odot/platform_bridges/backup_bridge_service.dart';
 import 'package:odot/platform_bridges/home_widget_service.dart';
 import 'package:odot/platform_bridges/lock_screen_service.dart';
 import 'package:odot/platform_bridges/voice_bridge_service.dart';
@@ -27,13 +30,15 @@ final noteRepositoryProvider = Provider<NoteRepository>((ref) {
 });
 
 final lockScreenServiceProvider = Provider<LockScreenService>((ref) {
-  return StubLockScreenService(
+  final service = LiveSurfaceLockScreenService(
     capabilities: ref.watch(deviceCapabilitiesProvider),
   );
+  ref.onDispose(service.dispose);
+  return service;
 });
 
 final homeWidgetServiceProvider = Provider<HomeWidgetService>((ref) {
-  return StubHomeWidgetService();
+  return MethodChannelHomeWidgetService();
 });
 
 final profilesStreamProvider = StreamProvider<List<ProfileModel>>((ref) {
@@ -88,6 +93,38 @@ final quickStartKeyboardProvider = Provider<bool>((ref) {
 final autoGoLiveOnVoiceProvider = Provider<bool>((ref) {
   return ref.watch(preferencesStreamProvider).valueOrNull?.autoGoLiveOnVoice ??
       false;
+});
+
+final hasCompletedOnboardingProvider = Provider<bool>((ref) {
+  return ref
+          .watch(preferencesStreamProvider)
+          .valueOrNull
+          ?.hasCompletedOnboarding ??
+      true;
+});
+
+final hasCompletedOnboardingAsyncProvider = Provider<bool?>((ref) {
+  return ref
+      .watch(preferencesStreamProvider)
+      .valueOrNull
+      ?.hasCompletedOnboarding;
+});
+
+final hapticsEnabledProvider = Provider<bool>((ref) {
+  return ref.watch(preferencesStreamProvider).valueOrNull?.hapticsEnabled ??
+      true;
+});
+
+final odotHapticsProvider = Provider<OdotHaptics>((ref) {
+  return OdotHaptics(enabled: ref.watch(hapticsEnabledProvider));
+});
+
+final backupServiceProvider = Provider<OdotBackupService>((ref) {
+  return OdotBackupService(ref.watch(noteRepositoryProvider));
+});
+
+final backupBridgeServiceProvider = Provider<BackupBridgeService>((ref) {
+  return MethodChannelBackupBridgeService();
 });
 
 final logicalNoteProcessorProvider = Provider<LogicalNoteProcessor>((ref) {

@@ -27,6 +27,8 @@ class SttFailure {
 
 /// Abstract on-device speech-to-text service for production & deterministic tests.
 abstract interface class LocalSttService {
+  Future<void> preWarm();
+
   Future<bool> startListening({
     required ValueChanged<String> onPartialResult,
     required ValueChanged<String> onFinalResult,
@@ -40,18 +42,27 @@ abstract interface class LocalSttService {
   void dispose();
 }
 
-/// 100% on-device wrapper around `speech_to_text` (`onDevice: true`, `1.8s` pause).
+/// Low-latency wrapper around `speech_to_text` (`ListenMode.dictation`, `1.5s`
+/// pause-for-finish, pre-warming, and automatic fallback from on-device to
+/// standard system dictation when offline packs are absent).
 class SpeechToTextLocalSttService implements LocalSttService {
   SpeechToTextLocalSttService({
     required this.capabilities,
     SpeechToText? speechToText,
-  }) : _speech = speechToText ?? SpeechToText();
+    Future<bool> Function()? onDeviceProbe,
+  })  : _speech = speechToText ?? SpeechToText(),
+        _onDeviceProbe = onDeviceProbe ?? _defaultOnDeviceProbe;
 
   final DeviceCapabilities capabilities;
   final SpeechToText _speech;
+  final Future<bool> Function() _onDeviceProbe;
 
   bool _initialized = false;
+  Future<bool>? _initInFlight;
+  bool? _supportsOnDevice;
   bool _completed = false;
+  bool _usingOnDeviceAttempt = false;
+  bool _retriedWithoutOnDevice = false;
   String _latestTranscript = '';
   Timer? _silenceWatchdog;
   Timer? _notListeningFallback;
@@ -62,7 +73,66 @@ class SpeechToTextLocalSttService implements LocalSttService {
   ValueChanged<SttFailure>? _onError;
   VoidCallback? _onDone;
 
-  static const Duration _silenceDuration = Duration(milliseconds: 1800);
+  static const Duration _silenceDuration = Duration(milliseconds: 1500);
+
+  static Future<bool> _defaultOnDeviceProbe() async => true;
+
+  @override
+  Future<void> preWarm() async {
+    try {
+      if (_initialized) {
+        _supportsOnDevice ??= await _probeOnDeviceSupport();
+        return;
+      }
+      final hasPerm = await _safeHasPermission();
+      if (!hasPerm) return;
+      final ok = await _ensureInitialized();
+      if (ok) {
+        _supportsOnDevice ??= await _probeOnDeviceSupport();
+      }
+    } catch (_) {
+      // Pre-warming must never throw or block app startup/resume.
+    }
+  }
+
+  Future<bool> _ensureInitialized() async {
+    if (_initialized) return true;
+    final inFlight = _initInFlight;
+    if (inFlight != null) {
+      return inFlight;
+    }
+
+    final future = _speech.initialize(
+      onError: _handleSpeechError,
+      onStatus: _handleSpeechStatus,
+      options: [
+        SpeechToText.androidNoBluetooth,
+        SpeechToText.iosNoBluetooth,
+      ],
+    );
+    _initInFlight = future;
+    try {
+      _initialized = await future;
+      return _initialized;
+    } finally {
+      _initInFlight = null;
+    }
+  }
+
+  Future<bool> _probeOnDeviceSupport() async {
+    try {
+      final supported = await _onDeviceProbe().timeout(
+        const Duration(milliseconds: 450),
+        onTimeout: () => false,
+      );
+      _supportsOnDevice = supported;
+      return supported;
+    } catch (_) {
+      // Preserve best-effort attempt on platforms whose probe is unimplemented.
+      _supportsOnDevice = false;
+      return false;
+    }
+  }
 
   @override
   Future<bool> startListening({
@@ -73,6 +143,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
     VoidCallback? onDone,
   }) async {
     _completed = false;
+    _retriedWithoutOnDevice = false;
     _latestTranscript = '';
     _onPartial = onPartialResult;
     _onFinal = onFinalResult;
@@ -81,16 +152,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
     _onDone = onDone;
 
     try {
-      if (!_initialized) {
-        _initialized = await _speech.initialize(
-          onError: _handleSpeechError,
-          onStatus: _handleSpeechStatus,
-          options: [
-            SpeechToText.androidNoBluetooth,
-            SpeechToText.iosNoBluetooth,
-          ],
-        );
-      }
+      await _ensureInitialized();
 
       if (!_initialized) {
         final hasPerm = await _safeHasPermission();
@@ -98,7 +160,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
           hasPerm
               ? const SttFailure(
                   reason: SttFailureReason.unavailable,
-                  message: 'On-device speech recognition is unavailable.',
+                  message: 'Speech recognition is currently unavailable.',
                 )
               : const SttFailure(
                   reason: SttFailureReason.permissionDenied,
@@ -113,24 +175,8 @@ class SpeechToTextLocalSttService implements LocalSttService {
         await _safeCancelAfterError();
       }
 
-      await _speech.listen(
-        onResult: _handleSpeechResult,
-        onSoundLevelChange: (level) {
-          if (_completed || !level.isFinite) return;
-          // Normalize platform dB/RMS values into [0.0, 1.0].
-          final normalized = ((level + 2.0) / 12.0).clamp(0.0, 1.0);
-          _onSoundLevel?.call(normalized);
-        },
-        listenOptions: SpeechListenOptions(
-          partialResults: true,
-          onDevice: _shouldEnforceOnDeviceFlag(),
-          listenMode: ListenMode.dictation,
-          cancelOnError: false,
-          pauseFor: _silenceDuration,
-          listenFor: const Duration(seconds: 45),
-        ),
-      );
-      return true;
+      final useOnDevice = _supportsOnDevice ?? await _probeOnDeviceSupport();
+      return await _startListenSession(useOnDevice: useOnDevice);
     } on PlatformException catch (e) {
       await _safeCancelAfterError();
       _reportFailure(_classifyPlatformError(e.code, e.message));
@@ -144,21 +190,70 @@ class SpeechToTextLocalSttService implements LocalSttService {
       _reportFailure(
         const SttFailure(
           reason: SttFailureReason.unavailable,
-          message: 'Unable to start offline voice capture on this device.',
+          message: 'Unable to start voice capture on this device.',
         ),
       );
       return false;
     }
   }
 
-  /// Strictly requests on-device recognition (`onDevice: true`) on iOS and
-  /// Android. Legacy Android (`< API 31`) uses `onDevice: true` when supported
-  /// and catches unsupported errors gracefully without crashing.
-  bool _shouldEnforceOnDeviceFlag() {
-    if (capabilities.isIOS || capabilities.isAndroid) {
+  Future<bool> _startListenSession({required bool useOnDevice}) async {
+    _usingOnDeviceAttempt = useOnDevice;
+    try {
+      await _speech.listen(
+        onResult: _handleSpeechResult,
+        onSoundLevelChange: (level) {
+          if (_completed || !level.isFinite) return;
+          // Normalize platform dB/RMS values into [0.0, 1.0].
+          final normalized = ((level + 2.0) / 12.0).clamp(0.0, 1.0);
+          _onSoundLevel?.call(normalized);
+        },
+        listenOptions: SpeechListenOptions(
+          partialResults: true,
+          onDevice: useOnDevice,
+          listenMode: ListenMode.dictation,
+          cancelOnError: false,
+          autoPunctuation: true,
+          enableHapticFeedback: true,
+          pauseFor: _silenceDuration,
+          listenFor: const Duration(seconds: 45),
+        ),
+      );
       return true;
+    } on PlatformException catch (e) {
+      if (useOnDevice &&
+          !_retriedWithoutOnDevice &&
+          _isOnDeviceRetryable('${e.code} ${e.message ?? ''}')) {
+        _retriedWithoutOnDevice = true;
+        _supportsOnDevice = false;
+        await _safeCancelAfterError();
+        return _startListenSession(useOnDevice: false);
+      }
+      rethrow;
+    } on ListenFailedException catch (e) {
+      if (useOnDevice &&
+          !_retriedWithoutOnDevice &&
+          _isOnDeviceRetryable(e.message ?? '')) {
+        _retriedWithoutOnDevice = true;
+        _supportsOnDevice = false;
+        await _safeCancelAfterError();
+        return _startListenSession(useOnDevice: false);
+      }
+      rethrow;
     }
-    return true;
+  }
+
+  bool _isOnDeviceRetryable(String raw) {
+    final lower = raw.toLowerCase();
+    return lower.contains('on_device') ||
+        lower.contains('ondevice') ||
+        lower.contains('on device') ||
+        lower.contains('offline') ||
+        lower.contains('language') ||
+        lower.contains('not_available') ||
+        lower.contains('not supported') ||
+        lower.contains('listen_failed') ||
+        lower.contains('recognizer');
   }
 
   Future<bool> _safeHasPermission() async {
@@ -193,7 +288,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
 
   void _armSilenceWatchdog() {
     _silenceWatchdog?.cancel();
-    _silenceWatchdog = Timer(_silenceDuration + const Duration(milliseconds: 350), () {
+    _silenceWatchdog = Timer(_silenceDuration + const Duration(milliseconds: 250), () {
       if (!_completed && _latestTranscript.isNotEmpty) {
         stopListening();
       }
@@ -229,6 +324,26 @@ class SpeechToTextLocalSttService implements LocalSttService {
   void _handleSpeechError(SpeechRecognitionError error) {
     if (_completed) return;
     final msg = error.errorMsg.toLowerCase();
+
+    // Automatic fallback to standard system dictation when on-device model is missing.
+    if (_usingOnDeviceAttempt &&
+        !_retriedWithoutOnDevice &&
+        _latestTranscript.isEmpty &&
+        _isOnDeviceRetryable(msg)) {
+      _retriedWithoutOnDevice = true;
+      _supportsOnDevice = false;
+      unawaited(() async {
+        await _safeCancelAfterError();
+        if (_completed) return;
+        try {
+          await _startListenSession(useOnDevice: false);
+        } catch (e) {
+          _reportFailure(_classifyPlatformError('listen_failed', '$e'));
+        }
+      }());
+      return;
+    }
+
     // If we already captured words and hit a timeout or audio interruption,
     // finalize gracefully so the spoken thought is never lost.
     if (_latestTranscript.isNotEmpty &&
@@ -283,7 +398,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
     }
     return const SttFailure(
       reason: SttFailureReason.unavailable,
-      message: 'On-device speech recognition could not complete.',
+      message: 'Speech recognition could not complete.',
     );
   }
 

@@ -2,9 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:odot/core/theme/odot_theme_ext.dart';
+import 'package:odot/domain/backup/odot_backup_service.dart';
 import 'package:odot/domain/models/note_model.dart';
 import 'package:odot/domain/voice/logic_cleaner.dart';
+import 'package:odot/platform_bridges/lock_screen_service.dart';
 import 'package:odot/presentation/providers/theme_provider.dart';
+
+/// Most recent Lock Screen / Live Surface bridge outcome (used to surface
+/// permission-denied prompts with an Open Settings shortcut).
+final liveSurfaceOutcomeProvider =
+    StateProvider<LiveSurfaceOutcome?>((ref) => null);
 
 /// Watches the single active note for the currently selected profile.
 final activeNoteStreamProvider = StreamProvider<NoteModel?>((ref) {
@@ -70,6 +77,7 @@ class NoteActionsController {
       await lockService.endLive();
       await widgetService.syncActiveNote(
         note: null,
+        profileName: profile.name,
         themePreset: theme,
         fontStyle: font,
       );
@@ -78,10 +86,15 @@ class NoteActionsController {
 
     final saved = await repo.upsertActiveNote(profile.id, rawContent);
     if (saved.isLive) {
-      await lockService.startOrUpdateLive(saved);
+      await lockService.startOrUpdateLive(
+        saved,
+        profileName: profile.name,
+        themeId: theme.id,
+      );
     }
     await widgetService.syncActiveNote(
       note: saved,
+      profileName: profile.name,
       themePreset: theme,
       fontStyle: font,
     );
@@ -104,22 +117,62 @@ class NoteActionsController {
         if (current == null || !current.hasText) return null;
 
         final nextLive = !current.isLive;
-        final updated = await repo.setActiveLive(profile.id, nextLive);
+        var updated = await repo.setActiveLive(profile.id, nextLive);
         if (updated == null) return null;
 
         final lockService = _ref.read(lockScreenServiceProvider);
         if (updated.isLive) {
-          await lockService.startOrUpdateLive(updated);
+          final outcome = await lockService.startOrUpdateLive(
+            updated,
+            profileName: profile.name,
+            themeId: profile.themePreset.id,
+            requestPermission: true,
+          );
+          _ref.read(liveSurfaceOutcomeProvider.notifier).state = outcome;
+          if (outcome.isPermissionDenied) {
+            updated = await repo.setActiveLive(profile.id, false) ?? updated;
+          }
         } else {
+          _ref.read(liveSurfaceOutcomeProvider.notifier).state = null;
           await lockService.endLive();
         }
 
         await _ref.read(homeWidgetServiceProvider).syncActiveNote(
               note: updated,
+              profileName: profile.name,
               themePreset: profile.themePreset,
               fontStyle: _ref.read(fontStyleProvider),
             );
         return updated;
+      });
+
+  Future<void> stopLiveFromNotification() => _enqueue(() async {
+        final repo = _ref.read(noteRepositoryProvider);
+        final profiles =
+            _ref.read(profilesStreamProvider).valueOrNull ?? const [];
+        final activeProfile = _ref.read(activeProfileProvider);
+
+        final targetIds = {
+          activeProfile.id,
+          ...profiles.map((p) => p.id),
+        };
+        for (final id in targetIds) {
+          final note = await repo.getActiveNote(id);
+          if (note != null && note.isLive) {
+            await repo.setActiveLive(id, false);
+          }
+        }
+
+        await _ref.read(lockScreenServiceProvider).endLive();
+        _ref.read(liveSurfaceOutcomeProvider.notifier).state = null;
+
+        final refreshedActive = await repo.getActiveNote(activeProfile.id);
+        await _ref.read(homeWidgetServiceProvider).syncActiveNote(
+              note: refreshedActive,
+              profileName: activeProfile.name,
+              themePreset: activeProfile.themePreset,
+              fontStyle: _ref.read(fontStyleProvider),
+            );
       });
 
   Future<void> archiveActiveNote() => _enqueue(() async {
@@ -129,6 +182,7 @@ class NoteActionsController {
         await _ref.read(lockScreenServiceProvider).endLive();
         await _ref.read(homeWidgetServiceProvider).syncActiveNote(
               note: null,
+              profileName: profile.name,
               themePreset: profile.themePreset,
               fontStyle: _ref.read(fontStyleProvider),
             );
@@ -141,6 +195,7 @@ class NoteActionsController {
         await _ref.read(lockScreenServiceProvider).endLive();
         await _ref.read(homeWidgetServiceProvider).syncActiveNote(
               note: null,
+              profileName: profile.name,
               themePreset: profile.themePreset,
               fontStyle: _ref.read(fontStyleProvider),
             );
@@ -154,6 +209,7 @@ class NoteActionsController {
         final profile = _ref.read(activeProfileProvider);
         await _ref.read(homeWidgetServiceProvider).syncActiveNote(
               note: restored,
+              profileName: profile.name,
               themePreset: profile.themePreset,
               fontStyle: _ref.read(fontStyleProvider),
             );
@@ -168,31 +224,40 @@ class NoteActionsController {
         final repo = _ref.read(noteRepositoryProvider);
         await repo.setActiveProfile(profileId);
         final active = await repo.getActiveNote(profileId);
+        final profiles = _ref.read(profilesStreamProvider).valueOrNull ?? const [];
+        final nextProfile = profiles.where((p) => p.id == profileId).firstOrNull;
+        final nextName = nextProfile?.name ?? 'Personal';
+        final nextPreset =
+            nextProfile?.themePreset ?? OdotThemePreset.studioObsidian;
+
         final lockService = _ref.read(lockScreenServiceProvider);
         if (active != null && active.isLive) {
-          await lockService.startOrUpdateLive(active);
+          await lockService.startOrUpdateLive(
+            active,
+            profileName: nextName,
+            themeId: nextPreset.id,
+          );
         } else {
           await lockService.endLive();
         }
-        final profiles = _ref.read(profilesStreamProvider).valueOrNull ?? const [];
-        final nextProfile = profiles.where((p) => p.id == profileId).firstOrNull;
         await _ref.read(homeWidgetServiceProvider).syncActiveNote(
               note: active,
-              themePreset:
-                  nextProfile?.themePreset ?? OdotThemePreset.studioObsidian,
+              profileName: nextName,
+              themePreset: nextPreset,
               fontStyle: _ref.read(fontStyleProvider),
             );
       });
 
   Future<void> createProfile(String name) => _enqueue(() async {
         final currentPreset = _ref.read(activeThemePresetProvider);
-        await _ref.read(noteRepositoryProvider).createProfile(
+        final created = await _ref.read(noteRepositoryProvider).createProfile(
               name,
               themePreset: currentPreset,
             );
         await _ref.read(lockScreenServiceProvider).endLive();
         await _ref.read(homeWidgetServiceProvider).syncActiveNote(
               note: null,
+              profileName: created.name,
               themePreset: currentPreset,
               fontStyle: _ref.read(fontStyleProvider),
             );
@@ -208,8 +273,16 @@ class NoteActionsController {
           preset,
         );
     final active = await _ref.read(noteRepositoryProvider).getActiveNote(profile.id);
+    if (active != null && active.isLive) {
+      await _ref.read(lockScreenServiceProvider).startOrUpdateLive(
+            active,
+            profileName: profile.name,
+            themeId: preset.id,
+          );
+    }
     await _ref.read(homeWidgetServiceProvider).syncActiveNote(
           note: active,
+          profileName: profile.name,
           themePreset: preset,
           fontStyle: _ref.read(fontStyleProvider),
         );
@@ -222,6 +295,7 @@ class NoteActionsController {
             await _ref.read(noteRepositoryProvider).getActiveNote(profile.id);
         await _ref.read(homeWidgetServiceProvider).syncActiveNote(
               note: active,
+              profileName: profile.name,
               themePreset: profile.themePreset,
               fontStyle: fontStyle,
             );
@@ -234,6 +308,58 @@ class NoteActionsController {
 
   Future<void> setAutoGoLiveOnVoice(bool enabled) => _enqueue(() async {
         await _ref.read(noteRepositoryProvider).updateAutoGoLiveOnVoice(enabled);
+      });
+
+  Future<void> setHasCompletedOnboarding(bool completed) => _enqueue(() async {
+        await _ref
+            .read(noteRepositoryProvider)
+            .updateHasCompletedOnboarding(completed);
+      });
+
+  Future<void> setHapticsEnabled(bool enabled) => _enqueue(() async {
+        await _ref.read(noteRepositoryProvider).updateHapticsEnabled(enabled);
+      });
+
+  Future<String> exportBackupAndShare() async {
+    final backupService = _ref.read(backupServiceProvider);
+    final bridge = _ref.read(backupBridgeServiceProvider);
+    final jsonContent = await backupService.exportJson();
+    final fileName = OdotBackupService.buildFileName();
+    return bridge.exportAndShare(fileName: fileName, jsonContent: jsonContent);
+  }
+
+  Future<OdotBackupPreview> restoreBackupFromJson(String rawJson) =>
+      _enqueue(() async {
+        final preview =
+            await _ref.read(backupServiceProvider).restoreFromJson(rawJson);
+        final repo = _ref.read(noteRepositoryProvider);
+        final targetProfileId = preview.preferences?.activeProfileId ??
+            preview.profiles.first.id;
+        final activeProfile = preview.profiles.firstWhere(
+          (p) => p.id == targetProfileId,
+          orElse: () => preview.profiles.first,
+        );
+        final active = await repo.getActiveNote(activeProfile.id);
+
+        final lockService = _ref.read(lockScreenServiceProvider);
+        if (active != null && active.isLive) {
+          await lockService.startOrUpdateLive(
+            active,
+            profileName: activeProfile.name,
+            themeId: activeProfile.themePreset.id,
+          );
+        } else {
+          await lockService.endLive();
+        }
+
+        await _ref.read(homeWidgetServiceProvider).syncActiveNote(
+              note: active,
+              profileName: activeProfile.name,
+              themePreset: activeProfile.themePreset,
+              fontStyle:
+                  preview.preferences?.fontStyle ?? _ref.read(fontStyleProvider),
+            );
+        return preview;
       });
 
   /// Cleans [rawTranscript] using the local [LogicalNoteProcessor], saves it
@@ -256,13 +382,27 @@ class NoteActionsController {
         final shouldGoLive = cleaned.triggerGoLive || autoGoLive;
         if (shouldGoLive) {
           saved = await repo.setActiveLive(profile.id, true) ?? saved;
-          await lockService.startOrUpdateLive(saved);
+          final outcome = await lockService.startOrUpdateLive(
+            saved,
+            profileName: profile.name,
+            themeId: profile.themePreset.id,
+            requestPermission: true,
+          );
+          _ref.read(liveSurfaceOutcomeProvider.notifier).state = outcome;
+          if (outcome.isPermissionDenied) {
+            saved = await repo.setActiveLive(profile.id, false) ?? saved;
+          }
         } else if (saved.isLive) {
-          await lockService.startOrUpdateLive(saved);
+          await lockService.startOrUpdateLive(
+            saved,
+            profileName: profile.name,
+            themeId: profile.themePreset.id,
+          );
         }
 
         await widgetService.syncActiveNote(
           note: saved,
+          profileName: profile.name,
           themePreset: profile.themePreset,
           fontStyle: _ref.read(fontStyleProvider),
         );

@@ -819,6 +819,36 @@ class $AppPreferencesTable extends AppPreferences
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _hasCompletedOnboardingMeta =
+      const VerificationMeta('hasCompletedOnboarding');
+  @override
+  late final GeneratedColumn<bool> hasCompletedOnboarding =
+      GeneratedColumn<bool>(
+        'has_completed_onboarding',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("has_completed_onboarding" IN (0, 1))',
+        ),
+        defaultValue: const Constant(false),
+      );
+  static const VerificationMeta _hapticsEnabledMeta = const VerificationMeta(
+    'hapticsEnabled',
+  );
+  @override
+  late final GeneratedColumn<bool> hapticsEnabled = GeneratedColumn<bool>(
+    'haptics_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("haptics_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -827,6 +857,8 @@ class $AppPreferencesTable extends AppPreferences
     wallpaperPath,
     quickStartKeyboard,
     autoGoLiveOnVoice,
+    hasCompletedOnboarding,
+    hapticsEnabled,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -885,6 +917,24 @@ class $AppPreferencesTable extends AppPreferences
         ),
       );
     }
+    if (data.containsKey('has_completed_onboarding')) {
+      context.handle(
+        _hasCompletedOnboardingMeta,
+        hasCompletedOnboarding.isAcceptableOrUnknown(
+          data['has_completed_onboarding']!,
+          _hasCompletedOnboardingMeta,
+        ),
+      );
+    }
+    if (data.containsKey('haptics_enabled')) {
+      context.handle(
+        _hapticsEnabledMeta,
+        hapticsEnabled.isAcceptableOrUnknown(
+          data['haptics_enabled']!,
+          _hapticsEnabledMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -918,6 +968,14 @@ class $AppPreferencesTable extends AppPreferences
         DriftSqlType.bool,
         data['${effectivePrefix}auto_go_live_on_voice'],
       )!,
+      hasCompletedOnboarding: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}has_completed_onboarding'],
+      )!,
+      hapticsEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}haptics_enabled'],
+      )!,
     );
   }
 
@@ -934,6 +992,8 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
   final String? wallpaperPath;
   final bool quickStartKeyboard;
   final bool autoGoLiveOnVoice;
+  final bool hasCompletedOnboarding;
+  final bool hapticsEnabled;
   const AppPreference({
     required this.id,
     required this.activeProfileId,
@@ -941,6 +1001,8 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
     this.wallpaperPath,
     required this.quickStartKeyboard,
     required this.autoGoLiveOnVoice,
+    required this.hasCompletedOnboarding,
+    required this.hapticsEnabled,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -953,6 +1015,8 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
     }
     map['quick_start_keyboard'] = Variable<bool>(quickStartKeyboard);
     map['auto_go_live_on_voice'] = Variable<bool>(autoGoLiveOnVoice);
+    map['has_completed_onboarding'] = Variable<bool>(hasCompletedOnboarding);
+    map['haptics_enabled'] = Variable<bool>(hapticsEnabled);
     return map;
   }
 
@@ -966,6 +1030,8 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
           : Value(wallpaperPath),
       quickStartKeyboard: Value(quickStartKeyboard),
       autoGoLiveOnVoice: Value(autoGoLiveOnVoice),
+      hasCompletedOnboarding: Value(hasCompletedOnboarding),
+      hapticsEnabled: Value(hapticsEnabled),
     );
   }
 
@@ -981,6 +1047,10 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
       wallpaperPath: serializer.fromJson<String?>(json['wallpaperPath']),
       quickStartKeyboard: serializer.fromJson<bool>(json['quickStartKeyboard']),
       autoGoLiveOnVoice: serializer.fromJson<bool>(json['autoGoLiveOnVoice']),
+      hasCompletedOnboarding: serializer.fromJson<bool>(
+        json['hasCompletedOnboarding'],
+      ),
+      hapticsEnabled: serializer.fromJson<bool>(json['hapticsEnabled']),
     );
   }
   @override
@@ -993,6 +1063,8 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
       'wallpaperPath': serializer.toJson<String?>(wallpaperPath),
       'quickStartKeyboard': serializer.toJson<bool>(quickStartKeyboard),
       'autoGoLiveOnVoice': serializer.toJson<bool>(autoGoLiveOnVoice),
+      'hasCompletedOnboarding': serializer.toJson<bool>(hasCompletedOnboarding),
+      'hapticsEnabled': serializer.toJson<bool>(hapticsEnabled),
     };
   }
 
@@ -1003,6 +1075,8 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
     Value<String?> wallpaperPath = const Value.absent(),
     bool? quickStartKeyboard,
     bool? autoGoLiveOnVoice,
+    bool? hasCompletedOnboarding,
+    bool? hapticsEnabled,
   }) => AppPreference(
     id: id ?? this.id,
     activeProfileId: activeProfileId ?? this.activeProfileId,
@@ -1012,6 +1086,9 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
         : this.wallpaperPath,
     quickStartKeyboard: quickStartKeyboard ?? this.quickStartKeyboard,
     autoGoLiveOnVoice: autoGoLiveOnVoice ?? this.autoGoLiveOnVoice,
+    hasCompletedOnboarding:
+        hasCompletedOnboarding ?? this.hasCompletedOnboarding,
+    hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
   );
   AppPreference copyWithCompanion(AppPreferencesCompanion data) {
     return AppPreference(
@@ -1029,6 +1106,12 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
       autoGoLiveOnVoice: data.autoGoLiveOnVoice.present
           ? data.autoGoLiveOnVoice.value
           : this.autoGoLiveOnVoice,
+      hasCompletedOnboarding: data.hasCompletedOnboarding.present
+          ? data.hasCompletedOnboarding.value
+          : this.hasCompletedOnboarding,
+      hapticsEnabled: data.hapticsEnabled.present
+          ? data.hapticsEnabled.value
+          : this.hapticsEnabled,
     );
   }
 
@@ -1040,7 +1123,9 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
           ..write('fontStyle: $fontStyle, ')
           ..write('wallpaperPath: $wallpaperPath, ')
           ..write('quickStartKeyboard: $quickStartKeyboard, ')
-          ..write('autoGoLiveOnVoice: $autoGoLiveOnVoice')
+          ..write('autoGoLiveOnVoice: $autoGoLiveOnVoice, ')
+          ..write('hasCompletedOnboarding: $hasCompletedOnboarding, ')
+          ..write('hapticsEnabled: $hapticsEnabled')
           ..write(')'))
         .toString();
   }
@@ -1053,6 +1138,8 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
     wallpaperPath,
     quickStartKeyboard,
     autoGoLiveOnVoice,
+    hasCompletedOnboarding,
+    hapticsEnabled,
   );
   @override
   bool operator ==(Object other) =>
@@ -1063,7 +1150,9 @@ class AppPreference extends DataClass implements Insertable<AppPreference> {
           other.fontStyle == this.fontStyle &&
           other.wallpaperPath == this.wallpaperPath &&
           other.quickStartKeyboard == this.quickStartKeyboard &&
-          other.autoGoLiveOnVoice == this.autoGoLiveOnVoice);
+          other.autoGoLiveOnVoice == this.autoGoLiveOnVoice &&
+          other.hasCompletedOnboarding == this.hasCompletedOnboarding &&
+          other.hapticsEnabled == this.hapticsEnabled);
 }
 
 class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
@@ -1073,6 +1162,8 @@ class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
   final Value<String?> wallpaperPath;
   final Value<bool> quickStartKeyboard;
   final Value<bool> autoGoLiveOnVoice;
+  final Value<bool> hasCompletedOnboarding;
+  final Value<bool> hapticsEnabled;
   const AppPreferencesCompanion({
     this.id = const Value.absent(),
     this.activeProfileId = const Value.absent(),
@@ -1080,6 +1171,8 @@ class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
     this.wallpaperPath = const Value.absent(),
     this.quickStartKeyboard = const Value.absent(),
     this.autoGoLiveOnVoice = const Value.absent(),
+    this.hasCompletedOnboarding = const Value.absent(),
+    this.hapticsEnabled = const Value.absent(),
   });
   AppPreferencesCompanion.insert({
     this.id = const Value.absent(),
@@ -1088,6 +1181,8 @@ class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
     this.wallpaperPath = const Value.absent(),
     this.quickStartKeyboard = const Value.absent(),
     this.autoGoLiveOnVoice = const Value.absent(),
+    this.hasCompletedOnboarding = const Value.absent(),
+    this.hapticsEnabled = const Value.absent(),
   });
   static Insertable<AppPreference> custom({
     Expression<int>? id,
@@ -1096,6 +1191,8 @@ class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
     Expression<String>? wallpaperPath,
     Expression<bool>? quickStartKeyboard,
     Expression<bool>? autoGoLiveOnVoice,
+    Expression<bool>? hasCompletedOnboarding,
+    Expression<bool>? hapticsEnabled,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1105,6 +1202,9 @@ class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
       if (quickStartKeyboard != null)
         'quick_start_keyboard': quickStartKeyboard,
       if (autoGoLiveOnVoice != null) 'auto_go_live_on_voice': autoGoLiveOnVoice,
+      if (hasCompletedOnboarding != null)
+        'has_completed_onboarding': hasCompletedOnboarding,
+      if (hapticsEnabled != null) 'haptics_enabled': hapticsEnabled,
     });
   }
 
@@ -1115,6 +1215,8 @@ class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
     Value<String?>? wallpaperPath,
     Value<bool>? quickStartKeyboard,
     Value<bool>? autoGoLiveOnVoice,
+    Value<bool>? hasCompletedOnboarding,
+    Value<bool>? hapticsEnabled,
   }) {
     return AppPreferencesCompanion(
       id: id ?? this.id,
@@ -1123,6 +1225,9 @@ class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
       wallpaperPath: wallpaperPath ?? this.wallpaperPath,
       quickStartKeyboard: quickStartKeyboard ?? this.quickStartKeyboard,
       autoGoLiveOnVoice: autoGoLiveOnVoice ?? this.autoGoLiveOnVoice,
+      hasCompletedOnboarding:
+          hasCompletedOnboarding ?? this.hasCompletedOnboarding,
+      hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
     );
   }
 
@@ -1147,6 +1252,14 @@ class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
     if (autoGoLiveOnVoice.present) {
       map['auto_go_live_on_voice'] = Variable<bool>(autoGoLiveOnVoice.value);
     }
+    if (hasCompletedOnboarding.present) {
+      map['has_completed_onboarding'] = Variable<bool>(
+        hasCompletedOnboarding.value,
+      );
+    }
+    if (hapticsEnabled.present) {
+      map['haptics_enabled'] = Variable<bool>(hapticsEnabled.value);
+    }
     return map;
   }
 
@@ -1158,7 +1271,9 @@ class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
           ..write('fontStyle: $fontStyle, ')
           ..write('wallpaperPath: $wallpaperPath, ')
           ..write('quickStartKeyboard: $quickStartKeyboard, ')
-          ..write('autoGoLiveOnVoice: $autoGoLiveOnVoice')
+          ..write('autoGoLiveOnVoice: $autoGoLiveOnVoice, ')
+          ..write('hasCompletedOnboarding: $hasCompletedOnboarding, ')
+          ..write('hapticsEnabled: $hapticsEnabled')
           ..write(')'))
         .toString();
   }
@@ -1816,6 +1931,8 @@ typedef $$AppPreferencesTableCreateCompanionBuilder =
       Value<String?> wallpaperPath,
       Value<bool> quickStartKeyboard,
       Value<bool> autoGoLiveOnVoice,
+      Value<bool> hasCompletedOnboarding,
+      Value<bool> hapticsEnabled,
     });
 typedef $$AppPreferencesTableUpdateCompanionBuilder =
     AppPreferencesCompanion Function({
@@ -1825,6 +1942,8 @@ typedef $$AppPreferencesTableUpdateCompanionBuilder =
       Value<String?> wallpaperPath,
       Value<bool> quickStartKeyboard,
       Value<bool> autoGoLiveOnVoice,
+      Value<bool> hasCompletedOnboarding,
+      Value<bool> hapticsEnabled,
     });
 
 class $$AppPreferencesTableFilterComposer
@@ -1863,6 +1982,16 @@ class $$AppPreferencesTableFilterComposer
 
   ColumnFilters<bool> get autoGoLiveOnVoice => $composableBuilder(
     column: $table.autoGoLiveOnVoice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get hasCompletedOnboarding => $composableBuilder(
+    column: $table.hasCompletedOnboarding,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get hapticsEnabled => $composableBuilder(
+    column: $table.hapticsEnabled,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -1905,6 +2034,16 @@ class $$AppPreferencesTableOrderingComposer
     column: $table.autoGoLiveOnVoice,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get hasCompletedOnboarding => $composableBuilder(
+    column: $table.hasCompletedOnboarding,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get hapticsEnabled => $composableBuilder(
+    column: $table.hapticsEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$AppPreferencesTableAnnotationComposer
@@ -1939,6 +2078,16 @@ class $$AppPreferencesTableAnnotationComposer
 
   GeneratedColumn<bool> get autoGoLiveOnVoice => $composableBuilder(
     column: $table.autoGoLiveOnVoice,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get hasCompletedOnboarding => $composableBuilder(
+    column: $table.hasCompletedOnboarding,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get hapticsEnabled => $composableBuilder(
+    column: $table.hapticsEnabled,
     builder: (column) => column,
   );
 }
@@ -1982,6 +2131,8 @@ class $$AppPreferencesTableTableManager
                 Value<String?> wallpaperPath = const Value.absent(),
                 Value<bool> quickStartKeyboard = const Value.absent(),
                 Value<bool> autoGoLiveOnVoice = const Value.absent(),
+                Value<bool> hasCompletedOnboarding = const Value.absent(),
+                Value<bool> hapticsEnabled = const Value.absent(),
               }) => AppPreferencesCompanion(
                 id: id,
                 activeProfileId: activeProfileId,
@@ -1989,6 +2140,8 @@ class $$AppPreferencesTableTableManager
                 wallpaperPath: wallpaperPath,
                 quickStartKeyboard: quickStartKeyboard,
                 autoGoLiveOnVoice: autoGoLiveOnVoice,
+                hasCompletedOnboarding: hasCompletedOnboarding,
+                hapticsEnabled: hapticsEnabled,
               ),
           createCompanionCallback:
               ({
@@ -1998,6 +2151,8 @@ class $$AppPreferencesTableTableManager
                 Value<String?> wallpaperPath = const Value.absent(),
                 Value<bool> quickStartKeyboard = const Value.absent(),
                 Value<bool> autoGoLiveOnVoice = const Value.absent(),
+                Value<bool> hasCompletedOnboarding = const Value.absent(),
+                Value<bool> hapticsEnabled = const Value.absent(),
               }) => AppPreferencesCompanion.insert(
                 id: id,
                 activeProfileId: activeProfileId,
@@ -2005,6 +2160,8 @@ class $$AppPreferencesTableTableManager
                 wallpaperPath: wallpaperPath,
                 quickStartKeyboard: quickStartKeyboard,
                 autoGoLiveOnVoice: autoGoLiveOnVoice,
+                hasCompletedOnboarding: hasCompletedOnboarding,
+                hapticsEnabled: hapticsEnabled,
               ),
           withReferenceMapper: (p0) => p0
               .map(

@@ -297,6 +297,47 @@ class WebNoteRepository implements NoteRepository {
     _notify();
   }
 
+  @override
+  Future<void> updateHasCompletedOnboarding(bool completed) async {
+    _prefs = _prefs.copyWith(hasCompletedOnboarding: completed);
+    _notify();
+  }
+
+  @override
+  Future<void> updateHapticsEnabled(bool enabled) async {
+    _prefs = _prefs.copyWith(hapticsEnabled: enabled);
+    _notify();
+  }
+
+  @override
+  Future<OdotBackupSnapshot> exportSnapshot() async {
+    return OdotBackupSnapshot(
+      profiles: List<ProfileModel>.unmodifiable(_profiles),
+      notes: List<NoteModel>.unmodifiable(_notes),
+      preferences: _prefs,
+    );
+  }
+
+  @override
+  Future<void> importSnapshot(OdotBackupSnapshot snapshot) async {
+    _profiles
+      ..clear()
+      ..addAll(snapshot.profiles);
+    _notes
+      ..clear()
+      ..addAll(snapshot.notes);
+    _prefs = snapshot.preferences;
+    _nextProfileId = (_profiles.isEmpty
+            ? 1
+            : _profiles.map((p) => p.id).reduce((a, b) => a > b ? a : b)) +
+        1;
+    _nextNoteId = (_notes.isEmpty
+            ? 0
+            : _notes.map((n) => n.id).reduce((a, b) => a > b ? a : b)) +
+        1;
+    _notify();
+  }
+
   void dispose() {
     _changes.close();
   }

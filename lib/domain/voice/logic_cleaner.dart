@@ -38,7 +38,7 @@ abstract interface class LogicalNoteProcessor {
   }
 }
 
-/// Zero-dependency, `< 5ms` deterministic pure-Dart NLP cleaner.
+/// Zero-dependency, `< 5ms` deterministic pure-Dart logical NLP processor.
 class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
   const DeterministicLogicalNoteProcessor();
 
@@ -62,6 +62,7 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
     r'|just'
     r'|note\s+to\s+self(?:\s+to|\s+that)?'
     r'|(?:make|add|take|write|create|save|set)\s+(?:a\s+|my\s+)?note(?:\s+(?:in\s+(?:odot|o\s*[.-]?\s*dot|oh\s*[.-]?\s*dot)|on\s+(?:odot|o\s*[.-]?\s*dot|oh\s*[.-]?\s*dot)))?(?:\s+to|\s+that)?'
+    r'|new\s+note(?:\s+to|\s+that)?'
     r'|set\s+my\s+note(?:\s+to|\s+that)?'
     r'|write\s+down(?:\s+to|\s+that)?'
     r'|remind\s+me(?:\s+to|\s+that)?'
@@ -76,17 +77,141 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
     caseSensitive: false,
   );
 
-  /// Inline spoken hesitation fillers (`uh`, `um`, `er`, `you know`, etc.).
+  /// Inline spoken hesitation fillers (`uh`, `um`, `er`, `you know`, `kind of`, `sort of`, etc.).
   static final RegExp _inlineFillers = RegExp(
-    r'\b(?:um+|uh+|er+|erm+|ah+|you\s+know|basically|actually|literally)\b',
+    r'\b(?:um+|uh+|er+|erm+|ah+|hmm+|you\s+know|basically|actually|literally|sort\s+of|kind\s+of)\b',
     caseSensitive: false,
   );
 
-  /// Hedging "like" inside infinitive/filler contexts (`to like buy`, `, like,`).
+  /// Pause-surrounded "like" (`um like`, `, like,`, `like,`) while keeping `looks like` / `I like`.
   static final RegExp _inlineHedgeLike = RegExp(
-    r'(?:,\s*like\s*,|\bto\s+like\b)',
+    r'(?:,\s*like\s*,|\bto\s+like\b|\blike\s*,|,\s*like\b)',
     caseSensitive: false,
   );
+
+  /// Mid-thought self-correction pivots.
+  static final RegExp _selfCorrectionPivot = RegExp(
+    r'\s*(?:,?\s*\b(?:no\s*,?\s*wait|i\s+mean|scratch\s+that|actually\s+make\s+it)\b\s*,?)\s*',
+    caseSensitive: false,
+  );
+
+  /// Explicit ordinal markers (`first ... second ...`, `number one ... number two ...`, `point one ... point two ...`).
+  static final RegExp _ordinalSequenceMarker = RegExp(
+    r'(?:^|(?<=[\s,.;]))(?:first(?:ly)?|second(?:ly)?|third(?:ly)?|fourth(?:ly)?|fifth|number\s+(?:one|two|three|four|five|[1-5])|point\s+(?:one|two|three|four|five|[1-5]))(?:\s*[:,.-]\s*|\s+)',
+    caseSensitive: false,
+  );
+
+  /// Connector pivots for multi-task spoken sequences (`and also`, `and then`, `next`, `then`).
+  static final RegExp _taskSequenceConnector = RegExp(
+    r'(?:,\s*(?:and\s+also|and\s+then|next|then)\s+|\s+(?:and\s+also|and\s+then|next|then)\s+)',
+    caseSensitive: false,
+  );
+
+  /// Spoken times like `"five pm"`, `"ten thirty am"`, `"three oh five pm"`, `"5 pm"`, `"5:30 p.m."`.
+  static final RegExp _spokenTimeRegex = RegExp(
+    r'\b(?:(twelve|eleven|ten|nine|eight|seven|six|five|four|three|two|one|1[0-2]|[1-9])(?:\s*:\s*([0-5]\d)|\s+(?:(oh|o\x27)\s*(nine|eight|seven|six|five|four|three|two|one|[1-9])|(fifty\s+five|fifty|forty\s+five|forty|thirty\s+five|thirty|twenty\s+five|twenty|fifteen|ten)))?)\s+(a\.?m\.?|p\.?m\.?)\b',
+    caseSensitive: false,
+  );
+
+  static const Map<String, int> _hourWords = {
+    'one': 1,
+    'two': 2,
+    'three': 3,
+    'four': 4,
+    'five': 5,
+    'six': 6,
+    'seven': 7,
+    'eight': 8,
+    'nine': 9,
+    'ten': 10,
+    'eleven': 11,
+    'twelve': 12,
+  };
+
+  static const Map<String, String> _ohMinuteDigits = {
+    'one': '01',
+    'two': '02',
+    'three': '03',
+    'four': '04',
+    'five': '05',
+    'six': '06',
+    'seven': '07',
+    'eight': '08',
+    'nine': '09',
+  };
+
+  static const Map<String, String> _minuteWords = {
+    'ten': '10',
+    'fifteen': '15',
+    'twenty': '20',
+    'twenty five': '25',
+    'thirty': '30',
+    'thirty five': '35',
+    'forty': '40',
+    'forty five': '45',
+    'fifty': '50',
+    'fifty five': '55',
+  };
+
+  static const Set<String> _commonVerbs = {
+    'add',
+    'ask',
+    'book',
+    'bring',
+    'build',
+    'buy',
+    'call',
+    'cancel',
+    'check',
+    'clean',
+    'collect',
+    'confirm',
+    'cook',
+    'create',
+    'deliver',
+    'do',
+    'download',
+    'drop',
+    'edit',
+    'email',
+    'file',
+    'finish',
+    'fix',
+    'get',
+    'give',
+    'grab',
+    'mail',
+    'make',
+    'meet',
+    'message',
+    'move',
+    'order',
+    'pack',
+    'pay',
+    'pick',
+    'plan',
+    'post',
+    'prepare',
+    'read',
+    'renew',
+    'reply',
+    'review',
+    'schedule',
+    'send',
+    'set',
+    'ship',
+    'sign',
+    'start',
+    'stop',
+    'submit',
+    'take',
+    'text',
+    'update',
+    'upload',
+    'visit',
+    'water',
+    'write',
+  };
 
   /// Trailing Lock Screen / Go Live voice trigger commands.
   static final RegExp _trailingLiveTrigger = RegExp(
@@ -142,23 +267,12 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
     }
 
     // 2. Strip leading wake-words, fillers, and command openers iteratively.
-    var changed = true;
-    while (changed && text.isNotEmpty) {
-      changed = false;
-      final afterWake = text.replaceFirst(_leadingWakeOrFiller, '').trim();
-      if (afterWake != text) {
-        text = afterWake;
-        changed = true;
-        continue;
-      }
-      final afterCmd = text.replaceFirst(_leadingCommandPrefix, '').trim();
-      if (afterCmd != text) {
-        text = afterCmd;
-        changed = true;
-      }
-    }
+    text = _stripLeadingPrefixes(text);
 
-    // 3. Remove inline hesitation fillers and hedging "like".
+    // 3. Resolve mid-thought self-corrections (`no wait`, `I mean`, `scratch that`, `actually make it`).
+    text = _resolveSelfCorrections(text);
+
+    // 4. Remove inline hesitation fillers and pause-surrounded "like".
     text = text.replaceAllMapped(_inlineHedgeLike, (m) {
       final match = m.group(0)!.toLowerCase();
       return match.startsWith('to') ? 'to' : ' ';
@@ -166,24 +280,10 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
     text = text.replaceAll(_inlineFillers, ' ');
     text = text.replaceAll(_multiSpace, ' ').trim();
 
-    // 4. Re-run leading strip in case inline filler removal exposed a prefix.
-    changed = true;
-    while (changed && text.isNotEmpty) {
-      changed = false;
-      final afterWake = text.replaceFirst(_leadingWakeOrFiller, '').trim();
-      if (afterWake != text) {
-        text = afterWake;
-        changed = true;
-        continue;
-      }
-      final afterCmd = text.replaceFirst(_leadingCommandPrefix, '').trim();
-      if (afterCmd != text) {
-        text = afterCmd;
-        changed = true;
-      }
-    }
+    // 5. Re-run leading strip in case self-correction or filler removal exposed a prefix.
+    text = _stripLeadingPrefixes(text);
 
-    // 5. Trim trailing politeness/urgency fillers (and re-check live trigger).
+    // 6. Trim trailing politeness/urgency fillers (and re-check live trigger).
     var trailingChanged = true;
     while (trailingChanged && text.isNotEmpty) {
       trailingChanged = false;
@@ -199,18 +299,14 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
       }
     }
 
-    // 6. Collapse any newly exposed duplicated words.
+    // 7. Collapse any newly exposed duplicated words.
     text = _collapseDuplicates(text);
 
-    // 7. Normalize spacing & punctuation.
-    text = text
-        .replaceAll(_multiSpace, ' ')
-        .replaceAllMapped(_spaceBeforePunct, (m) => m.group(1)!)
-        .replaceAllMapped(_repeatedPunct, (m) => m.group(1)!)
-        .replaceAllMapped(_commaBeforeTerminalPunct, (m) => m.group(1)!)
-        .replaceAll(_leadingPunct, '')
-        .replaceAll(_trailingLoosePunct, '')
-        .trim();
+    // 8. Normalize spoken times (`at five pm` -> `at 5:00 PM`).
+    text = _normalizeSpokenTimes(text);
+
+    // 9. Normalize spacing & punctuation.
+    text = _cleanPunctuation(text);
 
     if (text.isEmpty || !_hasWordContent.hasMatch(text)) {
       return CleanedNoteResult(
@@ -220,12 +316,10 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
       );
     }
 
-    // 8. Capitalize first alphabetical/char position (preserving surrogate pairs).
-    final firstRune = text.runes.first;
-    final firstChar = String.fromCharCode(firstRune);
-    text = firstChar.toUpperCase() + text.substring(firstChar.length);
+    // 10. Format multi-item spoken sequences into `•` bullets, or capitalize single note.
+    text = _formatSequenceOrSingle(text);
 
-    // 9. Enforce 280-character card limit cleanly on a word boundary when possible.
+    // 11. Enforce 280-character card limit cleanly on a word boundary when possible.
     if (text.length > LogicalNoteProcessor.maxCardCharacters) {
       text = _clampToWordBoundary(text, LogicalNoteProcessor.maxCardCharacters);
     }
@@ -235,6 +329,183 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
       triggerGoLive: triggerGoLive,
       rawText: rawTranscript,
     );
+  }
+
+  static String _stripLeadingPrefixes(String input) {
+    var text = input;
+    var changed = true;
+    while (changed && text.isNotEmpty) {
+      changed = false;
+      final afterWake = text.replaceFirst(_leadingWakeOrFiller, '').trim();
+      if (afterWake != text) {
+        text = afterWake;
+        changed = true;
+        continue;
+      }
+      final afterCmd = text.replaceFirst(_leadingCommandPrefix, '').trim();
+      if (afterCmd != text) {
+        text = afterCmd;
+        changed = true;
+      }
+    }
+    return text;
+  }
+
+  static String _resolveSelfCorrections(String input) {
+    var text = input;
+    while (true) {
+      final match = _selfCorrectionPivot.firstMatch(text);
+      if (match == null) break;
+
+      final left = text.substring(0, match.start).trim();
+      final pivotRaw = match.group(0)!.toLowerCase();
+      final right = text.substring(match.end).trim();
+
+      if (left.isEmpty) {
+        text = right;
+        continue;
+      }
+      if (right.isEmpty) {
+        text = left;
+        continue;
+      }
+
+      // Preserve any earlier independent clause separated by punctuation or sequence marker.
+      final boundaryIndex = left.lastIndexOf(RegExp(r'[,.;]'));
+      final keptPrefix =
+          boundaryIndex >= 0 ? left.substring(0, boundaryIndex + 1).trim() : '';
+      final retractedClause = boundaryIndex >= 0
+          ? left.substring(boundaryIndex + 1).trim()
+          : left;
+
+      final leftWords = retractedClause.split(_multiSpace);
+      final rightWords = right.split(_multiSpace);
+      final leftFirst = leftWords.first.toLowerCase();
+      final rightFirst = rightWords.first.toLowerCase();
+
+      final isFullClausePivot = pivotRaw.contains('scratch that') ||
+          pivotRaw.contains('no wait') ||
+          pivotRaw.contains('no, wait');
+      final rightStartsWithVerbOrSameLead =
+          rightFirst == leftFirst || _commonVerbs.contains(rightFirst);
+
+      String mergedClause;
+      if ((isFullClausePivot && (rightWords.length > 2 || rightStartsWithVerbOrSameLead)) ||
+          rightStartsWithVerbOrSameLead ||
+          rightWords.length >= leftWords.length) {
+        mergedClause = right;
+      } else {
+        // Short tail swap, e.g. `"Buy whole milk I mean almond milk"` or `"at five actually make it six"`.
+        final replaceCount = rightWords.length.clamp(1, leftWords.length);
+        final prefixWords =
+            leftWords.sublist(0, leftWords.length - replaceCount);
+        mergedClause = prefixWords.isEmpty
+            ? right
+            : '${prefixWords.join(' ')} $right';
+      }
+
+      text = keptPrefix.isEmpty ? mergedClause : '$keptPrefix $mergedClause';
+    }
+    return text;
+  }
+
+  static String _normalizeSpokenTimes(String input) {
+    return input.replaceAllMapped(_spokenTimeRegex, (m) {
+      final rawHour = m.group(1)!.toLowerCase();
+      final digitMinute = m.group(2);
+      final hasOhPrefix = m.group(3) != null;
+      final rawOhDigit = m.group(4)?.toLowerCase().trim();
+      final rawWordMinute =
+          m.group(5)?.toLowerCase().replaceAll(_multiSpace, ' ').trim();
+      final rawMeridiem = m.group(6)!.toLowerCase();
+
+      final hour = _hourWords[rawHour] ?? int.tryParse(rawHour);
+      if (hour == null || hour < 1 || hour > 12) {
+        return m.group(0)!;
+      }
+
+      String minutes = '00';
+      if (digitMinute != null) {
+        minutes = digitMinute.padLeft(2, '0');
+      } else if (hasOhPrefix && rawOhDigit != null) {
+        minutes = _ohMinuteDigits[rawOhDigit] ?? '0$rawOhDigit';
+      } else if (rawWordMinute != null) {
+        minutes = _minuteWords[rawWordMinute] ?? '00';
+      }
+
+      final meridiem = rawMeridiem.startsWith('p') ? 'PM' : 'AM';
+      return '$hour:$minutes $meridiem';
+    });
+  }
+
+  static String _formatSequenceOrSingle(String input) {
+    // Pattern 1: Explicit ordinals (`first ... second ...`, `number one ...`, `point one ...`).
+    final ordinalMatches = _ordinalSequenceMarker.allMatches(input).toList();
+    if (ordinalMatches.length >= 2) {
+      final items = <String>[];
+      for (var i = 0; i < ordinalMatches.length; i++) {
+        final start = ordinalMatches[i].end;
+        final end = i + 1 < ordinalMatches.length
+            ? ordinalMatches[i + 1].start
+            : input.length;
+        final item = _cleanPunctuation(input.substring(start, end));
+        if (item.isNotEmpty && _hasWordContent.hasMatch(item)) {
+          items.add('• ${_capitalizeFirst(item)}');
+        }
+      }
+      if (items.length >= 2) {
+        return items.join('\n');
+      }
+    }
+
+    // Pattern 2: Multiple task clauses joined by `and also` / `and then` / `next` / `then`.
+    final connectorMatches = _taskSequenceConnector.allMatches(input).toList();
+    if (connectorMatches.isNotEmpty) {
+      final items = <String>[];
+      var cursor = 0;
+      var aborted = false;
+      for (final m in connectorMatches) {
+        final connector = m.group(0)!.trim().toLowerCase();
+        final segment = _cleanPunctuation(input.substring(cursor, m.start));
+        cursor = m.end;
+        if (connector == 'then' && segment.toLowerCase().startsWith('if ')) {
+          aborted = true;
+          break;
+        }
+        if (segment.isNotEmpty && _hasWordContent.hasMatch(segment)) {
+          items.add(segment);
+        }
+      }
+      if (!aborted) {
+        final tail = _cleanPunctuation(input.substring(cursor));
+        if (tail.isNotEmpty && _hasWordContent.hasMatch(tail)) {
+          items.add(tail);
+        }
+        if (items.length >= 2) {
+          return items.map((item) => '• ${_capitalizeFirst(item)}').join('\n');
+        }
+      }
+    }
+
+    return _capitalizeFirst(input);
+  }
+
+  static String _cleanPunctuation(String input) {
+    return input
+        .replaceAll(_multiSpace, ' ')
+        .replaceAllMapped(_spaceBeforePunct, (m) => m.group(1)!)
+        .replaceAllMapped(_repeatedPunct, (m) => m.group(1)!)
+        .replaceAllMapped(_commaBeforeTerminalPunct, (m) => m.group(1)!)
+        .replaceAll(_leadingPunct, '')
+        .replaceAll(_trailingLoosePunct, '')
+        .trim();
+  }
+
+  static String _capitalizeFirst(String input) {
+    if (input.isEmpty) return input;
+    final firstRune = input.runes.first;
+    final firstChar = String.fromCharCode(firstRune);
+    return firstChar.toUpperCase() + input.substring(firstChar.length);
   }
 
   static String _collapseDuplicates(String input) {
@@ -261,7 +532,7 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
       }
     }
     final slice = text.substring(0, end);
-    final lastSpace = slice.lastIndexOf(' ');
+    final lastSpace = slice.lastIndexOf(RegExp(r'[\s\n]'));
     if (lastSpace > (end * 0.6).floor()) {
       return slice.substring(0, lastSpace).replaceAll(_trailingLoosePunct, '').trim();
     }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,7 @@ import 'package:odot/core/capabilities/device_capabilities.dart';
 import 'package:odot/core/theme/glass_surface.dart';
 import 'package:odot/core/theme/odot_palette.dart';
 import 'package:odot/core/theme/odot_theme_ext.dart';
+import 'package:odot/domain/backup/odot_backup_service.dart';
 import 'package:odot/domain/models/note_model.dart';
 import 'package:odot/domain/models/profile_model.dart';
 import 'package:odot/presentation/providers/note_providers.dart';
@@ -47,7 +50,17 @@ class OdotMenuSheet extends ConsumerStatefulWidget {
 class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
   bool _isAddingProfile = false;
   bool _isMutatingProfile = false;
+  bool _isBackupBusy = false;
+  String? _statusMessage;
+  late final Future<bool> _canPinTileFuture;
   final TextEditingController _profileNameController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _canPinTileFuture =
+        ref.read(voiceBridgeServiceProvider).canPinQuickSettingsTile();
+  }
 
   @override
   void dispose() {
@@ -97,6 +110,178 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
     }
   }
 
+  Future<void> _handlePinQuickSettingsTile() async {
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
+    final pinned = await ref
+        .read(voiceBridgeServiceProvider)
+        .requestAddQuickSettingsTile();
+    if (!mounted) return;
+    setState(() {
+      _statusMessage = pinned
+          ? 'Odot Voice Quick Settings prompt opened.'
+          : 'Open Quick Settings edit panel to add Odot Voice.';
+    });
+  }
+
+  Future<void> _handleExportBackup() async {
+    if (_isBackupBusy) return;
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
+    setState(() {
+      _isBackupBusy = true;
+      _statusMessage = null;
+    });
+    try {
+      final fileName =
+          await ref.read(noteActionsProvider).exportBackupAndShare();
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = 'Backup ready: $fileName';
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = e.message ?? 'Could not export backup.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = 'Could not export backup.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isBackupBusy = false);
+      }
+    }
+  }
+
+  Future<void> _handleRestoreBackup() async {
+    if (_isBackupBusy) return;
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
+    setState(() {
+      _isBackupBusy = true;
+      _statusMessage = null;
+    });
+
+    try {
+      final rawJson =
+          await ref.read(backupBridgeServiceProvider).pickBackupJson();
+      if (!mounted || rawJson == null || rawJson.trim().isEmpty) return;
+
+      final preview =
+          ref.read(backupServiceProvider).parseAndValidate(rawJson);
+      final confirmed = await _showRestorePreviewDialog(preview);
+      if (!mounted || confirmed != true) return;
+
+      await ref.read(noteActionsProvider).restoreBackupFromJson(rawJson);
+      if (!mounted) return;
+      widget.onProfileSwitched();
+      setState(() {
+        _statusMessage =
+            'Restored ${preview.profiles.length} profile(s) & ${preview.notes.length} note(s).';
+      });
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = e.message;
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = e.message ?? 'Could not open backup file.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = 'Could not restore backup file.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isBackupBusy = false);
+      }
+    }
+  }
+
+  Future<bool?> _showRestorePreviewDialog(OdotBackupPreview preview) {
+    final theme = ref.read(odotThemeExtensionProvider);
+    final caps = ref.read(deviceCapabilitiesProvider);
+
+    return showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+        child: OdotGlassSurface(
+          key: const ValueKey('restore_preview_dialog'),
+          borderRadius: BorderRadius.circular(24),
+          blurSigma: 24,
+          borderWidth: 1.1,
+          capabilities: caps,
+          baseTint: theme.sheetBackgroundTint,
+          gradientColors: [
+            theme.cardGradientTopLeft,
+            theme.cardGradientBottomRight,
+          ],
+          legacyFallbackColors: [
+            theme.sheetBackgroundTint,
+            theme.sheetBackgroundTint,
+          ],
+          borderColors: [
+            OdotGlassPalette.orchidMagenta.withValues(alpha: 0.45),
+            theme.cardBorderBottomRight,
+          ],
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Restore ODOT Backup?',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  color: theme.primaryInk,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'This replaces your current profiles and notes with ${preview.profiles.length} profile(s) and ${preview.notes.length} note(s).',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.4,
+                  color: theme.secondaryInk,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: Text(
+                      'Cancel',
+                      style: TextStyle(color: theme.secondaryInk),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const ValueKey('confirm_restore_backup_button'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: OdotGlassPalette.electricViolet,
+                      foregroundColor: OdotGlassPalette.pureFrostWhite,
+                    ),
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    child: const Text('Restore'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = ref.watch(odotThemeExtensionProvider);
@@ -105,6 +290,7 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
     final activeProfile = ref.watch(activeProfileProvider);
     final activeFont = ref.watch(fontStyleProvider);
     final autoGoLiveOnVoice = ref.watch(autoGoLiveOnVoiceProvider);
+    final hapticsEnabled = ref.watch(hapticsEnabledProvider);
     final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.84;
 
     return SafeArea(
@@ -217,8 +403,8 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
                 ),
                 const SizedBox(height: 20),
 
-                // 3.5 Voice Preferences
-                _SectionLabel(label: 'VOICE', theme: theme),
+                // 3.5 Voice & Quick Launch Preferences
+                _SectionLabel(label: 'VOICE & QUICK LAUNCH', theme: theme),
                 const SizedBox(height: 10),
                 _GlassToggleRow(
                   key: const ValueKey('auto_go_live_voice_toggle'),
@@ -228,12 +414,99 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
                   theme: theme,
                   capabilities: caps,
                   onChanged: (enabled) {
+                    unawaited(ref.read(odotHapticsProvider).onCardTap());
                     ref.read(noteActionsProvider).setAutoGoLiveOnVoice(enabled);
+                  },
+                ),
+                const SizedBox(height: 10),
+                _GlassToggleRow(
+                  key: const ValueKey('haptics_enabled_toggle'),
+                  title: 'Tactile Haptics',
+                  subtitle: 'Subtle physical pulse on Done & Go Live',
+                  value: hapticsEnabled,
+                  theme: theme,
+                  capabilities: caps,
+                  onChanged: (enabled) {
+                    ref.read(noteActionsProvider).setHapticsEnabled(enabled);
+                  },
+                ),
+                FutureBuilder<bool>(
+                  future: _canPinTileFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.data != true) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: _GlassActionRow(
+                        key: const ValueKey('pin_qs_tile_button'),
+                        title: 'Pin Quick Settings Tile',
+                        subtitle: 'Add Odot Voice directly to Quick Settings',
+                        icon: Icons.graphic_eq_rounded,
+                        theme: theme,
+                        capabilities: caps,
+                        onTap: _handlePinQuickSettingsTile,
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                _GlassActionRow(
+                  key: const ValueKey('replay_onboarding_button'),
+                  title: 'Replay Welcome Tour',
+                  subtitle: 'Review the 3-step ODOT glass walkthrough',
+                  icon: Icons.auto_awesome_rounded,
+                  theme: theme,
+                  capabilities: caps,
+                  onTap: () async {
+                    unawaited(ref.read(odotHapticsProvider).onCardTap());
+                    await ref
+                        .read(noteActionsProvider)
+                        .setHasCompletedOnboarding(false);
+                    if (!context.mounted) return;
+                    Navigator.of(context).pop();
                   },
                 ),
                 const SizedBox(height: 22),
 
-                // 4. Archive History
+                // 4. Local Backup & Restore
+                _SectionLabel(label: 'BACKUP & RESTORE', theme: theme),
+                const SizedBox(height: 10),
+                if (_statusMessage != null) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      _statusMessage!,
+                      key: const ValueKey('menu_status_message'),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: OdotGlassPalette.orchidMagenta,
+                      ),
+                    ),
+                  ),
+                ],
+                _GlassActionRow(
+                  key: const ValueKey('export_backup_button'),
+                  title: 'Export .odot Backup',
+                  subtitle: _isBackupBusy
+                      ? 'Preparing backup archive...'
+                      : 'Save profiles, notes & themes offline',
+                  icon: Icons.ios_share_rounded,
+                  theme: theme,
+                  capabilities: caps,
+                  onTap: _isBackupBusy ? null : _handleExportBackup,
+                ),
+                const SizedBox(height: 10),
+                _GlassActionRow(
+                  key: const ValueKey('restore_backup_button'),
+                  title: 'Restore .odot Backup',
+                  subtitle: 'Import notes from a saved .odot file',
+                  icon: Icons.restore_page_rounded,
+                  theme: theme,
+                  capabilities: caps,
+                  onTap: _isBackupBusy ? null : _handleRestoreBackup,
+                ),
+                const SizedBox(height: 22),
+
+                // 5. Archive History
                 _SectionLabel(label: 'ARCHIVE', theme: theme),
                 const SizedBox(height: 10),
                 ArchiveView(
@@ -708,6 +981,84 @@ class _GlassToggleRow extends StatelessWidget {
               activeThumbColor: OdotGlassPalette.pureFrostWhite,
               activeTrackColor:
                   OdotGlassPalette.electricViolet.withValues(alpha: 0.72),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassActionRow extends StatelessWidget {
+  const _GlassActionRow({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.theme,
+    required this.capabilities,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final OdotThemeExtension theme;
+  final DeviceCapabilities capabilities;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: OdotGlassSurface(
+        borderRadius: BorderRadius.circular(16),
+        enableBlur: false,
+        capabilities: capabilities,
+        gradientColors: [
+          theme.buttonFrostTopLeft,
+          theme.buttonFrostBottomRight,
+        ],
+        borderColors: [
+          theme.buttonBorderTopLeft,
+          theme.buttonBorderBottomRight,
+        ],
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: OdotGlassPalette.orchidMagenta,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: theme.primaryInk,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: theme.secondaryInk,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: theme.secondaryInk,
             ),
           ],
         ),
