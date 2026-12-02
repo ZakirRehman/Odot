@@ -19,9 +19,10 @@ struct AddOdotVoiceTodoIntent: AppIntent {
   func perform() async throws -> some IntentResult & ProvidesDialog {
     var rawText = taskText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     if rawText.isEmpty {
-      rawText = try await $taskText
-        .requestValue("What would you like to add to ODOT?")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
+      let spokenTask = try await $taskText.requestValue(
+        "What would you like to add to ODOT?"
+      )
+      rawText = spokenTask.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     guard !rawText.isEmpty else {
@@ -57,7 +58,7 @@ struct AddOdotVoiceTodoIntent: AppIntent {
   }
 }
 
-@available(iOS 16.0, *)
+@available(iOS 17.0, *)
 struct OdotAppShortcuts: AppShortcutsProvider {
   @AppShortcutsBuilder
   static var appShortcuts: [AppShortcut] {
@@ -65,9 +66,9 @@ struct OdotAppShortcuts: AppShortcutsProvider {
       intent: AddOdotVoiceTodoIntent(),
       phrases: [
         "Add a todo in \(.applicationName)",
-        "Note in \(.applicationName)",
-        "Tell \(.applicationName) to \(\.$taskText)",
-        "Capture voice note with \(.applicationName)"
+        "Add a note in \(.applicationName)",
+        "Capture a voice note in \(.applicationName)",
+        "Quick todo in \(.applicationName)"
       ],
       shortTitle: "Add Todo",
       systemImageName: "waveform.circle.fill"
