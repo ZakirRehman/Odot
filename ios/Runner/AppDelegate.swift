@@ -38,6 +38,8 @@ import UserNotifications
       switch call.method {
       case "consumePendingVoiceEvent":
         result(OdotVoicePendingStore.consumePendingPayload())
+      case "consumePendingVoiceQueue":
+        result(OdotVoicePendingStore.consumeBackgroundQueue())
       case "hasPendingDeepLink":
         result(OdotVoicePendingStore.hasPendingSystemLaunch())
       default:
@@ -142,12 +144,12 @@ import UserNotifications
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    if LiveSurfaceBridge.isOdotLiveNotification(notification) {
-      if #available(iOS 14.0, *) {
-        completionHandler([.banner, .list])
-      } else {
-        completionHandler([.alert])
-      }
+    if LiveSurfaceBridge.isOdotNotification(notification) {
+      liveSurfaceBridge.userNotificationCenter(
+        center,
+        willPresent: notification,
+        withCompletionHandler: completionHandler
+      )
       return
     }
     super.userNotificationCenter(
@@ -162,7 +164,7 @@ import UserNotifications
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
-    if LiveSurfaceBridge.isOdotLiveNotification(response.notification) {
+    if LiveSurfaceBridge.isOdotNotification(response.notification) {
       liveSurfaceBridge.handleNotificationResponse(
         response,
         completionHandler: completionHandler

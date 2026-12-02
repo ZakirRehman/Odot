@@ -17,14 +17,21 @@ import ActivityKit
 ///   `UIApplication.didEnterBackgroundNotification`.
 final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
   static let channelName = "com.alldotstudios.odot/live_surface"
+  static let todoSchedulerChannelName = "com.alldotstudios.odot/todo_scheduler"
   static let notificationIdentifier = "odot.live.active.note"
+  static let todoSchedulePrefix = "odot.todo.schedule."
   static let categoryIdentifier = "ODOT_LIVE_NOTE"
+  static let todoCategoryIdentifier = "ODOT_TODO_ALERT"
   static let actionEditNote = "ODOT_EDIT_NOTE"
   static let actionVoiceUpdate = "ODOT_VOICE_UPDATE"
   static let actionStopLive = "ODOT_STOP_LIVE"
+  static let actionTodoMarkDone = "ODOT_TODO_MARK_DONE"
+  static let actionTodoSnooze10m = "ODOT_TODO_SNOOZE_10M"
+  static let actionTodoOpen = "ODOT_TODO_OPEN"
 
   private static let widgetExtensionName = "OdotWidgets.appex"
   private static let pendingStopLiveKey = "odot_pending_stop_live_from_notification"
+  private static let pendingMarkDoneTodoIdsKey = "odot_pending_mark_done_todo_ids"
   private static let liveIsActiveKey = "odot_live_surface_is_live"
   private static let liveNoteTextKey = "odot_live_surface_note_text"
   private static let liveProfileNameKey = "odot_live_surface_profile_name"
@@ -33,6 +40,7 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
   private static let liveUsingFallbackKey = "odot_live_surface_using_fallback"
 
   private weak var channel: FlutterMethodChannel?
+  private weak var todoSchedulerChannel: FlutterMethodChannel?
   private var backgroundObserver: NSObjectProtocol?
 
   deinit {
@@ -50,6 +58,15 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
       self?.handle(call, result: result)
     }
     self.channel = methodChannel
+
+    let schedulerChannel = FlutterMethodChannel(
+      name: Self.todoSchedulerChannelName,
+      binaryMessenger: binaryMessenger
+    )
+    schedulerChannel.setMethodCallHandler { [weak self] call, result in
+      self?.handleTodoScheduler(call, result: result)
+    }
+    self.todoSchedulerChannel = schedulerChannel
 
     let center = UNUserNotificationCenter.current()
     if center.delegate == nil {
@@ -75,6 +92,16 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
       req.content.categoryIdentifier == categoryIdentifier
   }
 
+  static func isOdotTodoNotification(_ notification: UNNotification) -> Bool {
+    let req = notification.request
+    return req.identifier.hasPrefix(todoSchedulePrefix) ||
+      req.content.categoryIdentifier == todoCategoryIdentifier
+  }
+
+  static func isOdotNotification(_ notification: UNNotification) -> Bool {
+    return isOdotLiveNotification(notification) || isOdotTodoNotification(notification)
+  }
+
   static func registerNotificationCategory(
     center: UNUserNotificationCenter = .current()
   ) {
@@ -94,13 +121,37 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
       options: [.destructive]
     )
 
-    let category = UNNotificationCategory(
+    let liveCategory = UNNotificationCategory(
       identifier: categoryIdentifier,
       actions: [editAction, voiceAction, stopAction],
       intentIdentifiers: [],
       options: []
     )
-    center.setNotificationCategories([category])
+
+    let markDoneAction = UNNotificationAction(
+      identifier: actionTodoMarkDone,
+      title: "Mark Done",
+      options: []
+    )
+    let snoozeAction = UNNotificationAction(
+      identifier: actionTodoSnooze10m,
+      title: "Snooze 10m",
+      options: []
+    )
+    let openAction = UNNotificationAction(
+      identifier: actionTodoOpen,
+      title: "Open ODOT",
+      options: [.foreground]
+    )
+
+    let todoCategory = UNNotificationCategory(
+      identifier: todoCategoryIdentifier,
+      actions: [markDoneAction, snoozeAction, openAction],
+      intentIdentifiers: [],
+      options: []
+    )
+
+    center.setNotificationCategories([liveCategory, todoCategory])
   }
 
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -172,6 +223,155 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
 
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func handleTodoScheduler(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let center = UNUserNotificationCenter.current()
+    Self.registerNotificationCategory(center: center)
+
+    switch call.method {
+    case "scheduleTodo":
+      guard let args = call.arguments as? [String: Any],
+            let todoId = args["todoId"] as? Int,
+            let hour = args["hour"] as? Int,
+            let minute = args["minute"] as? Int else {
+        result(nil)
+        return
+      }
+      let identifier = (args["identifier"] as? String) ?? "\(Self.todoSchedulePrefix)\(todoId)"
+      let profileName = (args["profileName"] as? String) ?? "Personal"
+      let todoTitle = (args["todoTitle"] as? String) ?? "Todo"
+      let formattedTime = (args["formattedTime"] as? String) ?? ""
+
+      scheduleTodoCalendarNotification(
+        center: center,
+        todoId: todoId,
+        identifier: identifier,
+        profileName: profileName,
+        todoTitle: todoTitle,
+        hour: hour,
+        minute: minute,
+        formattedTime: formattedTime,
+        completion: result
+      )
+
+    case "cancelTodo":
+      guard let args = call.arguments as? [String: Any] else {
+        result(nil)
+        return
+      }
+      let identifier: String
+      if let explicit = args["identifier"] as? String {
+        identifier = explicit
+      } else if let todoId = args["todoId"] as? Int {
+        identifier = "\(Self.todoSchedulePrefix)\(todoId)"
+      } else {
+        result(nil)
+        return
+      }
+      center.removePendingNotificationRequests(withIdentifiers: [identifier])
+      center.removeDeliveredNotifications(withIdentifiers: [identifier])
+      result(nil)
+
+    case "cancelTodos":
+      let args = call.arguments as? [String: Any]
+      var identifiers = (args?["identifiers"] as? [String]) ?? []
+      if identifiers.isEmpty, let todoIds = args?["todoIds"] as? [Int] {
+        identifiers = todoIds.map { "\(Self.todoSchedulePrefix)\($0)" }
+      }
+      if !identifiers.isEmpty {
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+      }
+      result(nil)
+
+    case "consumePendingMarkDoneTodoIds":
+      let ids = UserDefaults.standard.array(forKey: Self.pendingMarkDoneTodoIdsKey) as? [Int] ?? []
+      if !ids.isEmpty {
+        UserDefaults.standard.removeObject(forKey: Self.pendingMarkDoneTodoIdsKey)
+      }
+      result(ids)
+
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func scheduleTodoCalendarNotification(
+    center: UNUserNotificationCenter,
+    todoId: Int,
+    identifier: String,
+    profileName: String,
+    todoTitle: String,
+    hour: Int,
+    minute: Int,
+    formattedTime: String,
+    completion: @escaping FlutterResult
+  ) {
+    let scheduleBlock: () -> Void = {
+      let calendar = Calendar.current
+      let now = Date()
+      var target = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: now) ?? now
+      if target <= now {
+        target = calendar.date(byAdding: .day, value: 1, to: target) ?? target
+      }
+      let components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: target)
+      let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+
+      let content = UNMutableNotificationContent()
+      content.title = "● \(profileName)"
+      content.body = formattedTime.isEmpty ? todoTitle : "\(todoTitle) • \(formattedTime)"
+      content.sound = .default
+      content.categoryIdentifier = Self.todoCategoryIdentifier
+      content.threadIdentifier = "odot.todo.alarms"
+      content.userInfo = [
+        "todoId": todoId,
+        "profileName": profileName,
+        "todoTitle": todoTitle,
+        "formattedTime": formattedTime
+      ]
+      if #available(iOS 15.0, *) {
+        content.interruptionLevel = .timeSensitive
+        content.relevanceScore = 0.95
+      }
+
+      let request = UNNotificationRequest(
+        identifier: identifier,
+        content: content,
+        trigger: trigger
+      )
+      center.removePendingNotificationRequests(withIdentifiers: [identifier])
+      center.add(request) { _ in
+        DispatchQueue.main.async {
+          completion(nil)
+        }
+      }
+    }
+
+    center.getNotificationSettings { settings in
+      switch settings.authorizationStatus {
+      case .authorized, .provisional, .ephemeral:
+        scheduleBlock()
+      case .notDetermined:
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+          if granted {
+            scheduleBlock()
+          } else {
+            DispatchQueue.main.async {
+              completion(nil)
+            }
+          }
+        }
+      case .denied:
+        DispatchQueue.main.async {
+          completion(nil)
+        }
+      @unknown default:
+        DispatchQueue.main.async {
+          completion(nil)
+        }
+      }
     }
   }
 
@@ -607,6 +807,9 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
     _ response: UNNotificationResponse,
     completionHandler: @escaping () -> Void
   ) {
+    let request = response.notification.request
+    let userInfo = request.content.userInfo
+
     switch response.actionIdentifier {
     case Self.actionVoiceUpdate:
       OdotVoicePendingStore.markLaunchVoiceOrb()
@@ -620,7 +823,55 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
           }
         }
       }
-    case Self.actionEditNote, UNNotificationDefaultActionIdentifier:
+    case Self.actionTodoMarkDone:
+      if let todoId = userInfo["todoId"] as? Int {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [request.identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [request.identifier])
+
+        var pending = UserDefaults.standard.array(forKey: Self.pendingMarkDoneTodoIdsKey) as? [Int] ?? []
+        if !pending.contains(todoId) {
+          pending.append(todoId)
+          UserDefaults.standard.set(pending, forKey: Self.pendingMarkDoneTodoIdsKey)
+        }
+        DispatchQueue.main.async { [weak self] in
+          self?.todoSchedulerChannel?.invokeMethod(
+            "markTodoDoneFromNotification",
+            arguments: ["todoId": todoId]
+          ) { ack in
+            if (ack as? Bool) == true {
+              var current = UserDefaults.standard.array(forKey: Self.pendingMarkDoneTodoIdsKey) as? [Int] ?? []
+              current.removeAll { $0 == todoId }
+              UserDefaults.standard.set(current, forKey: Self.pendingMarkDoneTodoIdsKey)
+            }
+          }
+        }
+      }
+    case Self.actionTodoSnooze10m:
+      if let todoId = userInfo["todoId"] as? Int {
+        let profileName = (userInfo["profileName"] as? String) ?? "Personal"
+        let todoTitle = (userInfo["todoTitle"] as? String) ?? "Todo"
+        let formattedTime = (userInfo["formattedTime"] as? String) ?? ""
+        let content = UNMutableNotificationContent()
+        content.title = "● \(profileName)"
+        content.body = formattedTime.isEmpty ? todoTitle : "\(todoTitle) • Snoozed 10m"
+        content.sound = .default
+        content.categoryIdentifier = Self.todoCategoryIdentifier
+        content.threadIdentifier = "odot.todo.alarms"
+        content.userInfo = userInfo
+        if #available(iOS 15.0, *) {
+          content.interruptionLevel = .timeSensitive
+          content.relevanceScore = 0.95
+        }
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false)
+        let snoozeRequest = UNNotificationRequest(
+          identifier: "\(Self.todoSchedulePrefix)\(todoId)",
+          content: content,
+          trigger: trigger
+        )
+        UNUserNotificationCenter.current().add(snoozeRequest)
+      }
+    case Self.actionEditNote, Self.actionTodoOpen, UNNotificationDefaultActionIdentifier:
       break
     default:
       break
@@ -635,10 +886,11 @@ final class LiveSurfaceBridge: NSObject, UNUserNotificationCenterDelegate {
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
+    let isTodoAlert = Self.isOdotTodoNotification(notification)
     if #available(iOS 14.0, *) {
-      completionHandler([.banner, .list])
+      completionHandler(isTodoAlert ? [.banner, .list, .sound] : [.banner, .list])
     } else {
-      completionHandler([.alert])
+      completionHandler(isTodoAlert ? [.alert, .sound] : [.alert])
     }
   }
 

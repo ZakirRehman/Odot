@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="odot_voice_capture"
+        android:enabled="true"
+        android:icon="@drawable/ic_odot_voice_tile"
+        android:shortcutShortLabel="@string/shortcut_voice_short"
+        android:shortcutLongLabel="@string/shortcut_voice_long"
+        android:shortcutDisabledMessage="@string/shortcut_voice_disabled">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="odot://voice"
+            android:targetPackage="com.alldotstudios.odot"
+            android:targetClass="com.alldotstudios.odot.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+
+    <capability android:name="actions.intent.CREATE_THING">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.alldotstudios.odot"
+            android:targetClass="com.alldotstudios.odot.MainActivity">
+            <parameter
+                android:name="thing.name"
+                android:key="thing.name" />
+        </intent>
+    </capability>
+
+    <capability android:name="actions.intent.GET_THING">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="odot://voice"
+            android:targetPackage="com.alldotstudios.odot"
+            android:targetClass="com.alldotstudios.odot.MainActivity">
+            <parameter
+                android:name="thing.name"
+                android:key="thing.name" />
+        </intent>
+    </capability>
+</shortcuts>

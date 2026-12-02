@@ -6,8 +6,10 @@ import 'package:odot/core/capabilities/device_capabilities.dart';
 import 'package:odot/core/theme/glass_surface.dart';
 import 'package:odot/core/theme/odot_palette.dart';
 import 'package:odot/core/theme/odot_theme_ext.dart';
+import 'package:odot/domain/models/note_model.dart';
 import 'package:odot/domain/models/profile_model.dart';
 import 'package:odot/presentation/widgets/character_ring.dart';
+import 'package:odot/presentation/widgets/todo_card_body.dart';
 
 /// Deterministic UI modes of the single-card ODOT focus workflow.
 enum OdotCardMode {
@@ -41,7 +43,17 @@ class OdotFannedCardDeck extends StatefulWidget {
     required this.onTextChanged,
     required this.onEnterEditMode,
     required this.onSelectProfile,
+    this.todos = const [],
     this.onFlapThresholdCrossed,
+    this.onSlideLeftDeleteProfile,
+    this.onLongPressProfileBadge,
+    this.onToggleShowCheckboxes,
+    this.onToggleTodo,
+    this.onDeleteTodo,
+    this.onUpdateTodoText,
+    this.onAddTodo,
+    this.onOpenTimePicker,
+    this.onRegisterFlushPendingEdits,
   });
 
   final List<ProfileModel> profiles;
@@ -58,7 +70,17 @@ class OdotFannedCardDeck extends StatefulWidget {
   final ValueChanged<String> onTextChanged;
   final VoidCallback onEnterEditMode;
   final ValueChanged<int> onSelectProfile;
+  final List<TodoItemModel> todos;
   final VoidCallback? onFlapThresholdCrossed;
+  final VoidCallback? onSlideLeftDeleteProfile;
+  final VoidCallback? onLongPressProfileBadge;
+  final ValueChanged<bool>? onToggleShowCheckboxes;
+  final ValueChanged<int>? onToggleTodo;
+  final ValueChanged<int>? onDeleteTodo;
+  final Future<void> Function(int todoId, String content)? onUpdateTodoText;
+  final Future<TodoItemModel> Function(String content)? onAddTodo;
+  final ValueChanged<TodoItemModel>? onOpenTimePicker;
+  final ValueChanged<Future<void> Function()?>? onRegisterFlushPendingEdits;
 
   /// Resting tilt angle (`+2.2°`) of the front card in view/action mode.
   static const double frontRestingAngleRadians = 2.2 * math.pi / 180.0;
@@ -178,18 +200,47 @@ class _OdotFannedCardDeckState extends State<OdotFannedCardDeck>
         velocity.abs() > OdotFannedCardDeck.flapVelocityThreshold;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
-    if ((passedDistance || passedVelocity) && widget.profiles.length > 1) {
-      final flapLeft = velocity.abs() > OdotFannedCardDeck.flapVelocityThreshold
-          ? velocity < 0
-          : _dragDx < 0;
-      if (!_crossedThreshold) {
-        widget.onFlapThresholdCrossed?.call();
+    if (passedDistance || passedVelocity) {
+      final slideRight =
+          velocity.abs() > OdotFannedCardDeck.flapVelocityThreshold
+              ? velocity > 0
+              : _dragDx > 0;
+
+      if (slideRight) {
+        if (widget.profiles.length > 1) {
+          if (!_crossedThreshold) {
+            widget.onFlapThresholdCrossed?.call();
+          }
+          _commitFlap(
+            step: 1,
+            reduceMotion: reduceMotion,
+          );
+          return;
+        }
+      } else if (widget.onSlideLeftDeleteProfile != null) {
+        if (!_crossedThreshold) {
+          widget.onFlapThresholdCrossed?.call();
+        }
+        _dragSpringController.stop();
+        setState(() {
+          _dragDx = 0.0;
+          _crossedThreshold = false;
+          _promoteDirection = -1;
+        });
+        if (!reduceMotion && widget.profiles.length > 1) {
+          final sim = SpringSimulation(
+            OdotFannedCardDeck._flapSpring,
+            1.0,
+            0.0,
+            0.0,
+          );
+          _promoteController.animateWith(sim);
+        } else {
+          _promoteController.value = 0.0;
+        }
+        widget.onSlideLeftDeleteProfile!();
+        return;
       }
-      _commitFlap(
-        step: flapLeft ? 1 : -1,
-        reduceMotion: reduceMotion,
-      );
-      return;
     }
 
     _crossedThreshold = false;
@@ -473,13 +524,24 @@ class _OdotFannedCardDeckState extends State<OdotFannedCardDeck>
               isLive: slot.isLive,
               mode: widget.mode,
               isFocused: widget.isFocused,
+              isDeleteDragArmed: widget.mode == OdotCardMode.action &&
+                  _dragDx < -OdotFannedCardDeck.flapDistanceThreshold * 0.55,
               theme: widget.theme,
               capabilities: widget.capabilities,
               fontStyle: widget.fontStyle,
+              todos: widget.todos,
               textController: widget.textController,
               focusNode: widget.focusNode,
               onTextChanged: widget.onTextChanged,
               onEnterEditMode: widget.onEnterEditMode,
+              onLongPressProfileBadge: widget.onLongPressProfileBadge,
+              onToggleShowCheckboxes: widget.onToggleShowCheckboxes,
+              onToggleTodo: widget.onToggleTodo,
+              onDeleteTodo: widget.onDeleteTodo,
+              onUpdateTodoText: widget.onUpdateTodoText,
+              onAddTodo: widget.onAddTodo,
+              onOpenTimePicker: widget.onOpenTimePicker,
+              onRegisterFlushPendingEdits: widget.onRegisterFlushPendingEdits,
             ),
           ),
         ),
@@ -589,62 +651,73 @@ class _FrontDeckCard extends StatelessWidget {
     required this.isLive,
     required this.mode,
     required this.isFocused,
+    required this.isDeleteDragArmed,
     required this.theme,
     required this.capabilities,
     required this.fontStyle,
+    required this.todos,
     required this.textController,
     required this.focusNode,
     required this.onTextChanged,
     required this.onEnterEditMode,
+    this.onLongPressProfileBadge,
+    this.onToggleShowCheckboxes,
+    this.onToggleTodo,
+    this.onDeleteTodo,
+    this.onUpdateTodoText,
+    this.onAddTodo,
+    this.onOpenTimePicker,
+    this.onRegisterFlushPendingEdits,
   });
 
   final ProfileModel profile;
   final bool isLive;
   final OdotCardMode mode;
   final bool isFocused;
+  final bool isDeleteDragArmed;
   final OdotThemeExtension theme;
   final DeviceCapabilities capabilities;
   final OdotFontStyle fontStyle;
+  final List<TodoItemModel> todos;
   final TextEditingController textController;
   final FocusNode focusNode;
   final ValueChanged<String> onTextChanged;
   final VoidCallback onEnterEditMode;
+  final VoidCallback? onLongPressProfileBadge;
+  final ValueChanged<bool>? onToggleShowCheckboxes;
+  final ValueChanged<int>? onToggleTodo;
+  final ValueChanged<int>? onDeleteTodo;
+  final Future<void> Function(int todoId, String content)? onUpdateTodoText;
+  final Future<TodoItemModel> Function(String content)? onAddTodo;
+  final ValueChanged<TodoItemModel>? onOpenTimePicker;
+  final ValueChanged<Future<void> Function()?>? onRegisterFlushPendingEdits;
 
   @override
   Widget build(BuildContext context) {
-    final cardBorderColors = isFocused
+    final cardBorderColors = isDeleteDragArmed
         ? [
-            theme.cardFocusBorder,
-            OdotGlassPalette.orchidMagenta.withValues(alpha: 0.72),
+            OdotGlassPalette.studioCrimson.withValues(alpha: 0.85),
+            OdotGlassPalette.studioCrimson.withValues(alpha: 0.55),
           ]
-        : [
-            OdotGlassPalette.electricViolet,
-            OdotGlassPalette.orchidMagenta,
-          ];
+        : isFocused
+            ? [
+                theme.cardFocusBorder,
+                OdotGlassPalette.orchidMagenta.withValues(alpha: 0.72),
+              ]
+            : [
+                OdotGlassPalette.electricViolet,
+                OdotGlassPalette.orchidMagenta,
+              ];
 
-    final textColor =
-        theme.isLight ? theme.primaryInk : OdotGlassPalette.pureFrostWhite;
     final secondaryColor = theme.isLight
         ? theme.secondaryInk
         : OdotGlassPalette.pureFrostWhite.withValues(alpha: 0.76);
-    final placeholderColor = theme.isLight
-        ? theme.placeholderInk
-        : OdotGlassPalette.pureFrostWhite.withValues(alpha: 0.44);
-
-    final textStyle = TextStyle(
-      fontSize: 19,
-      fontWeight: FontWeight.w400,
-      height: 1.45,
-      color: textColor,
-      fontFamily: fontStyle.fontFamily,
-      fontFamilyFallback: fontStyle.fontFamilyFallback,
-    );
 
     return OdotGlassSurface(
       key: const ValueKey('hero_note_card'),
       borderRadius: BorderRadius.circular(28),
       blurSigma: theme.cardBlurSigma,
-      borderWidth: isFocused ? 1.4 : 1.2,
+      borderWidth: isFocused || isDeleteDragArmed ? 1.4 : 1.2,
       capabilities: capabilities,
       baseTint: theme.isLight
           ? null
@@ -667,7 +740,10 @@ class _FrontDeckCard extends StatelessWidget {
           offset: const Offset(0, 12),
         ),
         BoxShadow(
-          color: OdotGlassPalette.electricViolet.withValues(alpha: 0.14),
+          color: (isDeleteDragArmed
+                  ? OdotGlassPalette.studioCrimson
+                  : OdotGlassPalette.electricViolet)
+              .withValues(alpha: 0.14),
           blurRadius: 18,
           spreadRadius: 0.5,
         ),
@@ -676,7 +752,7 @@ class _FrontDeckCard extends StatelessWidget {
         children: [
           const _TopGlassSheen(),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 16, 20, 18),
+            padding: const EdgeInsets.fromLTRB(12, 14, 16, 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -684,77 +760,102 @@ class _FrontDeckCard extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Playing-card top-left vertical corner index pip.
+                      // Playing-card top-left vertical corner index pip
+                      // (long-press opens profile edit/delete controls).
                       SizedBox(
                         width: 24,
                         child: Align(
                           alignment: Alignment.topCenter,
-                          child: _CardCornerPip(
-                            key: ValueKey('deck_corner_pip_${profile.id}'),
-                            profileName: profile.name,
-                            isLive: isLive,
-                            theme: theme,
+                          child: GestureDetector(
+                            key: const ValueKey('profile_badge_long_press_target'),
+                            behavior: HitTestBehavior.opaque,
+                            onLongPress: onLongPressProfileBadge,
+                            child: _CardCornerPip(
+                              key: ValueKey('deck_corner_pip_${profile.id}'),
+                              profileName: profile.name,
+                              isLive: isLive,
+                              theme: theme,
+                            ),
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: mode == OdotCardMode.edit
-                            ? TextField(
-                                key: const ValueKey('note_text_field'),
-                                controller: textController,
-                                focusNode: focusNode,
-                                maxLines: null,
-                                expands: true,
-                                textAlignVertical: TextAlignVertical.top,
-                                textCapitalization:
-                                    TextCapitalization.sentences,
-                                cursorColor: OdotGlassPalette.orchidMagenta,
-                                style: textStyle,
-                                onChanged: onTextChanged,
-                                decoration: InputDecoration(
-                                  hintText: 'Start typing...',
-                                  hintStyle: textStyle.copyWith(
-                                    color: placeholderColor,
-                                  ),
-                                  border: InputBorder.none,
-                                  contentPadding: const EdgeInsets.only(top: 4),
-                                ),
-                              )
-                            : Semantics(
-                                button: true,
-                                label: 'Edit active note',
-                                child: GestureDetector(
-                                  key: const ValueKey(
-                                    'committed_note_tap_target',
-                                  ),
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: onEnterEditMode,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: SingleChildScrollView(
-                                      keyboardDismissBehavior:
-                                          ScrollViewKeyboardDismissBehavior
-                                              .onDrag,
-                                      physics: const BouncingScrollPhysics(),
-                                      child: Text(
-                                        textController.text,
-                                        style: textStyle,
-                                      ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Top-right card action area:
+                            // View mode -> minimal Pencil icon button
+                            // Edit mode -> compact ○ / ✓ Round Checkbox toggle chip
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: mode == OdotCardMode.action
+                                  ? _CardPencilButton(
+                                      theme: theme,
+                                      onTap: onEnterEditMode,
+                                    )
+                                  : _CardCheckboxToggleChip(
+                                      enabled: profile.showCheckboxes,
+                                      theme: theme,
+                                      onTap: onToggleShowCheckboxes == null
+                                          ? null
+                                          : () => onToggleShowCheckboxes!(
+                                                !profile.showCheckboxes,
+                                              ),
                                     ),
-                                  ),
-                                ),
+                            ),
+                            const SizedBox(height: 2),
+                            Expanded(
+                              child: TodoCardBody(
+                                profileId: profile.id,
+                                isEditMode: mode == OdotCardMode.edit,
+                                showCheckboxes: profile.showCheckboxes,
+                                todos: todos,
+                                theme: theme,
+                                fontStyle: fontStyle,
+                                textController: textController,
+                                focusNode: focusNode,
+                                onTextChanged: onTextChanged,
+                                onEnterEditMode: onEnterEditMode,
+                                onToggleTodo: onToggleTodo ?? (_) {},
+                                onDeleteTodo: onDeleteTodo ?? (_) {},
+                                onOpenTimePicker: onOpenTimePicker,
+                                onUpdateTodoText:
+                                    onUpdateTodoText ?? (_, _) async {},
+                                onAddTodo: onAddTodo ??
+                                    (text) async => TodoItemModel(
+                                          id: 0,
+                                          profileId: profile.id,
+                                          content: text,
+                                          createdAt: DateTime.now(),
+                                          updatedAt: DateTime.now(),
+                                        ),
+                                onRegisterFlushPendingEdits:
+                                    onRegisterFlushPendingEdits ?? (_) {},
                               ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 10),
                 Padding(
-                  padding: const EdgeInsets.only(left: 10),
+                  padding: const EdgeInsets.only(left: 10, right: 4),
                   child: Row(
                     children: [
-                      if (isLive)
+                      if (isDeleteDragArmed)
+                        Text(
+                          'Release to delete profile',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: OdotGlassPalette.studioCrimson
+                                .withValues(alpha: 0.90),
+                          ),
+                        )
+                      else if (isLive)
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -794,6 +895,125 @@ class _FrontDeckCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CardPencilButton extends StatelessWidget {
+  const _CardPencilButton({
+    required this.theme,
+    required this.onTap,
+  });
+
+  final OdotThemeExtension theme;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink =
+        theme.isLight ? theme.primaryInk : OdotGlassPalette.pureFrostWhite;
+    return Semantics(
+      button: true,
+      label: 'Edit todos',
+      child: GestureDetector(
+        key: const ValueKey('card_pencil_button'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: ink.withValues(alpha: 0.08),
+            border: Border.all(
+              color: ink.withValues(alpha: 0.16),
+              width: 0.8,
+            ),
+          ),
+          child: Icon(
+            Icons.edit_outlined,
+            size: 16,
+            color: ink.withValues(alpha: 0.85),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CardCheckboxToggleChip extends StatelessWidget {
+  const _CardCheckboxToggleChip({
+    required this.enabled,
+    required this.theme,
+    required this.onTap,
+  });
+
+  final bool enabled;
+  final OdotThemeExtension theme;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink =
+        theme.isLight ? theme.primaryInk : OdotGlassPalette.pureFrostWhite;
+    return Semantics(
+      button: true,
+      toggled: enabled,
+      label: enabled ? 'Disable round checkboxes' : 'Enable round checkboxes',
+      child: GestureDetector(
+        key: const ValueKey('card_checkbox_toggle_chip'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            gradient: enabled
+                ? LinearGradient(
+                    colors: [
+                      OdotGlassPalette.royalPurple.withValues(alpha: 0.55),
+                      OdotGlassPalette.orchidMagenta.withValues(alpha: 0.40),
+                    ],
+                  )
+                : null,
+            color: enabled ? null : ink.withValues(alpha: 0.07),
+            border: Border.all(
+              color: enabled
+                  ? OdotGlassPalette.orchidMagenta.withValues(alpha: 0.65)
+                  : ink.withValues(alpha: 0.18),
+              width: 0.9,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                enabled ? '✓' : '○',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  height: 1.0,
+                  color: enabled
+                      ? OdotGlassPalette.pureFrostWhite
+                      : ink.withValues(alpha: 0.85),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                'Todos',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: enabled
+                      ? OdotGlassPalette.pureFrostWhite
+                      : ink.withValues(alpha: 0.78),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -65,7 +65,7 @@ class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay>
     _sttService = ref.read(localSttServiceProvider);
     _autoFinishController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
+      duration: const Duration(milliseconds: 2000),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_isClosed) {

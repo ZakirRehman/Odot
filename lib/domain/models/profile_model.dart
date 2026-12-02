@@ -9,24 +9,28 @@ class ProfileModel {
     required this.name,
     required this.themePreset,
     required this.createdAt,
+    this.showCheckboxes = false,
   });
 
   final int id;
   final String name;
   final OdotThemePreset themePreset;
   final DateTime createdAt;
+  final bool showCheckboxes;
 
   ProfileModel copyWith({
     int? id,
     String? name,
     OdotThemePreset? themePreset,
     DateTime? createdAt,
+    bool? showCheckboxes,
   }) {
     return ProfileModel(
       id: id ?? this.id,
       name: name ?? this.name,
       themePreset: themePreset ?? this.themePreset,
       createdAt: createdAt ?? this.createdAt,
+      showCheckboxes: showCheckboxes ?? this.showCheckboxes,
     );
   }
 }

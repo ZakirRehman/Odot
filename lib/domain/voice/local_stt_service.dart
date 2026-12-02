@@ -42,9 +42,9 @@ abstract interface class LocalSttService {
   void dispose();
 }
 
-/// Low-latency wrapper around `speech_to_text` (`ListenMode.dictation`, `1.5s`
-/// pause-for-finish, pre-warming, and automatic fallback from on-device to
-/// standard system dictation when offline packs are absent).
+/// Low-latency wrapper around `speech_to_text` (`ListenMode.dictation`, `2.0s`
+/// pause-for-finish, pre-warming, transient error auto-rearming, partial
+/// preservation, and automatic fallback from on-device to standard dictation).
 class SpeechToTextLocalSttService implements LocalSttService {
   SpeechToTextLocalSttService({
     required this.capabilities,
@@ -61,8 +61,10 @@ class SpeechToTextLocalSttService implements LocalSttService {
   Future<bool>? _initInFlight;
   bool? _supportsOnDevice;
   bool _completed = false;
+  bool _sessionActive = false;
   bool _usingOnDeviceAttempt = false;
   bool _retriedWithoutOnDevice = false;
+  bool _transientRetryAttempted = false;
   String _latestTranscript = '';
   Timer? _silenceWatchdog;
   Timer? _notListeningFallback;
@@ -73,7 +75,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
   ValueChanged<SttFailure>? _onError;
   VoidCallback? _onDone;
 
-  static const Duration _silenceDuration = Duration(milliseconds: 1500);
+  static const Duration _silenceDuration = Duration(milliseconds: 2000);
 
   static Future<bool> _defaultOnDeviceProbe() async => true;
 
@@ -142,8 +144,11 @@ class SpeechToTextLocalSttService implements LocalSttService {
     required ValueChanged<SttFailure> onError,
     VoidCallback? onDone,
   }) async {
+    _silenceWatchdog?.cancel();
+    _notListeningFallback?.cancel();
     _completed = false;
     _retriedWithoutOnDevice = false;
+    _transientRetryAttempted = false;
     _latestTranscript = '';
     _onPartial = onPartialResult;
     _onFinal = onFinalResult;
@@ -171,7 +176,8 @@ class SpeechToTextLocalSttService implements LocalSttService {
         return false;
       }
 
-      if (_speech.isListening) {
+      // Guard against hung/stale recognizer sessions before every listen() call.
+      if (_speech.isListening || _sessionActive) {
         await _safeCancelAfterError();
       }
 
@@ -199,6 +205,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
 
   Future<bool> _startListenSession({required bool useOnDevice}) async {
     _usingOnDeviceAttempt = useOnDevice;
+    _sessionActive = true;
     try {
       await _speech.listen(
         onResult: _handleSpeechResult,
@@ -265,11 +272,22 @@ class SpeechToTextLocalSttService implements LocalSttService {
   }
 
   Future<void> _safeCancelAfterError() async {
+    _sessionActive = false;
     try {
       await _speech.cancel();
     } catch (_) {
       // Ignore cleanup errors on legacy speech engines.
     }
+  }
+
+  bool _isTransientSttError(String raw) {
+    final lower = raw.toLowerCase();
+    return lower.contains('no_match') ||
+        lower.contains('speech_timeout') ||
+        lower.contains('timeout') ||
+        lower.contains('busy') ||
+        lower.contains('audio') ||
+        lower.contains('interrupt');
   }
 
   void _handleSpeechResult(SpeechRecognitionResult result) {
@@ -344,15 +362,31 @@ class SpeechToTextLocalSttService implements LocalSttService {
       return;
     }
 
-    // If we already captured words and hit a timeout or audio interruption,
-    // finalize gracefully so the spoken thought is never lost.
-    if (_latestTranscript.isNotEmpty &&
-        (msg.contains('timeout') ||
-            msg.contains('no_match') ||
-            msg.contains('audio') ||
-            msg.contains('interrupt') ||
-            msg.contains('busy'))) {
+    // If we already captured words and hit a transient error/timeout/interruption,
+    // preserve and commit them immediately instead of discarding the user's speech.
+    if (_latestTranscript.isNotEmpty && _isTransientSttError(msg)) {
       _finalize(_latestTranscript);
+      return;
+    }
+
+    // If no speech was captured yet and we hit a transient error (no_match,
+    // speech_timeout, busy), seamlessly auto-rearm once.
+    if (_latestTranscript.isEmpty &&
+        !_transientRetryAttempted &&
+        (msg.contains('no_match') ||
+            msg.contains('speech_timeout') ||
+            msg.contains('timeout') ||
+            msg.contains('busy'))) {
+      _transientRetryAttempted = true;
+      unawaited(() async {
+        await _safeCancelAfterError();
+        if (_completed) return;
+        try {
+          await _startListenSession(useOnDevice: _usingOnDeviceAttempt);
+        } catch (e) {
+          _reportFailure(_classifyPlatformError('listen_failed', '$e'));
+        }
+      }());
       return;
     }
 
@@ -405,6 +439,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
   void _finalize(String transcript) {
     if (_completed) return;
     _completed = true;
+    _sessionActive = false;
     _silenceWatchdog?.cancel();
     _notListeningFallback?.cancel();
     _onFinal?.call(transcript);
@@ -414,6 +449,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
   void _reportFailure(SttFailure failure) {
     if (_completed) return;
     _completed = true;
+    _sessionActive = false;
     _silenceWatchdog?.cancel();
     _notListeningFallback?.cancel();
     _onError?.call(failure);
@@ -424,6 +460,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
   Future<void> stopListening() async {
     _silenceWatchdog?.cancel();
     _notListeningFallback?.cancel();
+    _sessionActive = false;
     try {
       if (_speech.isListening) {
         await _speech.stop();
@@ -439,6 +476,7 @@ class SpeechToTextLocalSttService implements LocalSttService {
   @override
   Future<void> cancelListening() async {
     _completed = true;
+    _sessionActive = false;
     _silenceWatchdog?.cancel();
     _notListeningFallback?.cancel();
     try {

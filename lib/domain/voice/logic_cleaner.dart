@@ -1,6 +1,24 @@
 import 'package:flutter/foundation.dart';
 import 'package:odot/core/capabilities/device_capabilities.dart';
 
+/// Structured todo item extracted from a spoken transcript, optionally bound
+/// to a parsed 24-hour reminder time (`scheduledHour`, `scheduledMinute`).
+@immutable
+class ParsedVoiceTodo {
+  const ParsedVoiceTodo({
+    required this.title,
+    this.scheduledHour,
+    this.scheduledMinute,
+  });
+
+  final String title;
+  final int? scheduledHour;
+  final int? scheduledMinute;
+
+  bool get hasScheduledTime =>
+      scheduledHour != null && scheduledMinute != null;
+}
+
 /// Result produced by a [LogicalNoteProcessor] from a raw voice transcript.
 @immutable
 class CleanedNoteResult {
@@ -8,13 +26,15 @@ class CleanedNoteResult {
     required this.cleanedText,
     required this.triggerGoLive,
     required this.rawText,
+    this.todos = const [],
   });
 
   final String cleanedText;
   final bool triggerGoLive;
   final String rawText;
+  final List<ParsedVoiceTodo> todos;
 
-  bool get isEmpty => cleanedText.isEmpty;
+  bool get isEmpty => cleanedText.isEmpty && todos.isEmpty;
 }
 
 /// Strategy interface for turning raw spoken transcripts into concise notes.
@@ -110,6 +130,18 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
   /// Spoken times like `"five pm"`, `"ten thirty am"`, `"three oh five pm"`, `"5 pm"`, `"5:30 p.m."`.
   static final RegExp _spokenTimeRegex = RegExp(
     r'\b(?:(twelve|eleven|ten|nine|eight|seven|six|five|four|three|two|one|1[0-2]|[1-9])(?:\s*:\s*([0-5]\d)|\s+(?:(oh|o\x27)\s*(nine|eight|seven|six|five|four|three|two|one|[1-9])|(fifty\s+five|fifty|forty\s+five|forty|thirty\s+five|thirty|twenty\s+five|twenty|fifteen|ten)))?)\s+(a\.?m\.?|p\.?m\.?)\b',
+    caseSensitive: false,
+  );
+
+  /// Normalized 12-hour time phrase attached to a todo (optionally preceded by
+  /// day/part-of-day hints such as `tomorrow morning at`, `tonight at`, `at`).
+  static final RegExp _attachedTimeClauseRegex = RegExp(
+    r'(?:^|\s)(?:(?:(?:today|tomorrow)\s+(?:morning|afternoon|evening|night)|tomorrow|today|tonight|this\s+(?:morning|afternoon|evening|night))\s+)?(?:(?:at|by|around|for)\s+)?(\b(?:1[0-2]|[1-9]):[0-5]\d\s*(?:AM|PM)\b)(?:\s+(?:(?:today|tomorrow)\s+(?:morning|afternoon|evening|night)|tomorrow|today|tonight|this\s+(?:morning|afternoon|evening|night)))?(?=$|\s|[,.;!?])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _trailingOrdinalJoiner = RegExp(
+    r'(?:\s*,?\s*\b(?:and|also)\b)+\s*$',
     caseSensitive: false,
   );
 
@@ -316,8 +348,18 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
       );
     }
 
-    // 10. Format multi-item spoken sequences into `•` bullets, or capitalize single note.
-    text = _formatSequenceOrSingle(text);
+    // 10. Extract structured multi-todo items and format display text.
+    final rawItems = _splitSequenceItems(text);
+    final parsedTodos = rawItems
+        .map(_extractParsedTodo)
+        .where((t) => t.title.isNotEmpty)
+        .toList(growable: false);
+
+    if (rawItems.length >= 2) {
+      text = rawItems.map((item) => '• ${_capitalizeFirst(item)}').join('\n');
+    } else {
+      text = _capitalizeFirst(rawItems.first);
+    }
 
     // 11. Enforce 280-character card limit cleanly on a word boundary when possible.
     if (text.length > LogicalNoteProcessor.maxCardCharacters) {
@@ -328,6 +370,7 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
       cleanedText: text,
       triggerGoLive: triggerGoLive,
       rawText: rawTranscript,
+      todos: parsedTodos,
     );
   }
 
@@ -438,7 +481,7 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
     });
   }
 
-  static String _formatSequenceOrSingle(String input) {
+  static List<String> _splitSequenceItems(String input) {
     // Pattern 1: Explicit ordinals (`first ... second ...`, `number one ...`, `point one ...`).
     final ordinalMatches = _ordinalSequenceMarker.allMatches(input).toList();
     if (ordinalMatches.length >= 2) {
@@ -448,13 +491,14 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
         final end = i + 1 < ordinalMatches.length
             ? ordinalMatches[i + 1].start
             : input.length;
-        final item = _cleanPunctuation(input.substring(start, end));
-        if (item.isNotEmpty && _hasWordContent.hasMatch(item)) {
-          items.add('• ${_capitalizeFirst(item)}');
+        var segment = _cleanPunctuation(input.substring(start, end));
+        segment = _cleanPunctuation(segment.replaceFirst(_trailingOrdinalJoiner, ''));
+        if (segment.isNotEmpty && _hasWordContent.hasMatch(segment)) {
+          items.add(segment);
         }
       }
       if (items.length >= 2) {
-        return items.join('\n');
+        return items;
       }
     }
 
@@ -482,12 +526,57 @@ class DeterministicLogicalNoteProcessor implements LogicalNoteProcessor {
           items.add(tail);
         }
         if (items.length >= 2) {
-          return items.map((item) => '• ${_capitalizeFirst(item)}').join('\n');
+          return items;
         }
       }
     }
 
-    return _capitalizeFirst(input);
+    return [input];
+  }
+
+  static ParsedVoiceTodo _extractParsedTodo(String item) {
+    final match = _attachedTimeClauseRegex.firstMatch(item);
+    if (match == null) {
+      return ParsedVoiceTodo(title: _capitalizeFirst(item));
+    }
+
+    final timeStr = match.group(1)!;
+    final parsed = _parseNormalizedTime12(timeStr);
+    if (parsed == null) {
+      return ParsedVoiceTodo(title: _capitalizeFirst(item));
+    }
+
+    final withoutTime = _cleanPunctuation(
+      '${item.substring(0, match.start)} ${item.substring(match.end)}',
+    );
+    final title = withoutTime.isEmpty
+        ? _capitalizeFirst(item)
+        : _capitalizeFirst(withoutTime);
+
+    return ParsedVoiceTodo(
+      title: title,
+      scheduledHour: parsed.$1,
+      scheduledMinute: parsed.$2,
+    );
+  }
+
+  static (int, int)? _parseNormalizedTime12(String timeText) {
+    final m = RegExp(
+      r'^(\d{1,2}):(\d{2})\s*(AM|PM)$',
+      caseSensitive: false,
+    ).firstMatch(timeText.trim());
+    if (m == null) return null;
+    final rawHour = int.tryParse(m.group(1)!);
+    final rawMinute = int.tryParse(m.group(2)!);
+    final period = m.group(3)!.toUpperCase();
+    if (rawHour == null || rawMinute == null || rawHour < 1 || rawHour > 12) {
+      return null;
+    }
+    var hour24 = rawHour % 12;
+    if (period == 'PM') {
+      hour24 += 12;
+    }
+    return (hour24, rawMinute);
   }
 
   static String _cleanPunctuation(String input) {

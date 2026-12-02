@@ -14,6 +14,7 @@ import 'package:odot/domain/models/profile_model.dart';
 import 'package:odot/presentation/providers/note_providers.dart';
 import 'package:odot/presentation/providers/theme_provider.dart';
 import 'package:odot/presentation/widgets/archive_view.dart';
+import 'package:odot/presentation/widgets/profile_modals.dart';
 
 /// Translucent `•••` settings, profiles, themes, typography, and archive sheet.
 class OdotMenuSheet extends ConsumerStatefulWidget {
@@ -21,15 +22,21 @@ class OdotMenuSheet extends ConsumerStatefulWidget {
     super.key,
     required this.onNoteRestored,
     required this.onProfileSwitched,
+    required this.onDeleteProfileRequested,
+    required this.onUndoDeleteProfileRequested,
   });
 
   final ValueChanged<NoteModel> onNoteRestored;
   final VoidCallback onProfileSwitched;
+  final Future<void> Function(ProfileModel profile) onDeleteProfileRequested;
+  final Future<void> Function() onUndoDeleteProfileRequested;
 
   static Future<void> show(
     BuildContext context, {
     required ValueChanged<NoteModel> onNoteRestored,
     required VoidCallback onProfileSwitched,
+    required Future<void> Function(ProfileModel profile) onDeleteProfileRequested,
+    required Future<void> Function() onUndoDeleteProfileRequested,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -39,6 +46,8 @@ class OdotMenuSheet extends ConsumerStatefulWidget {
       builder: (_) => OdotMenuSheet(
         onNoteRestored: onNoteRestored,
         onProfileSwitched: onProfileSwitched,
+        onDeleteProfileRequested: onDeleteProfileRequested,
+        onUndoDeleteProfileRequested: onUndoDeleteProfileRequested,
       ),
     );
   }
@@ -66,6 +75,44 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
   void dispose() {
     _profileNameController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openEditProfileModal(ProfileModel profile) async {
+    if (_isMutatingProfile) return;
+    final theme = ref.read(odotThemeExtensionProvider);
+    final caps = ref.read(deviceCapabilitiesProvider);
+    final result = await showProfileEditDialog(
+      context,
+      profile: profile,
+      theme: theme,
+      capabilities: caps,
+    );
+    if (!mounted || result == null) return;
+
+    _isMutatingProfile = true;
+    try {
+      final actions = ref.read(noteActionsProvider);
+      switch (result) {
+        case ProfileEditSaved(
+            :final name,
+            :final themePreset,
+            :final showCheckboxes,
+          ):
+          if (name != profile.name) {
+            await actions.renameProfile(profile.id, name);
+          }
+          if (themePreset != profile.themePreset) {
+            await actions.setThemePresetForProfile(profile.id, themePreset);
+          }
+          if (showCheckboxes != profile.showCheckboxes) {
+            await actions.setProfileShowCheckboxes(profile.id, showCheckboxes);
+          }
+        case ProfileEditDeleteRequested():
+          await widget.onDeleteProfileRequested(profile);
+      }
+    } finally {
+      _isMutatingProfile = false;
+    }
   }
 
   Future<void> _submitNewProfile() async {
@@ -121,6 +168,20 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
           ? 'Odot Voice Quick Settings prompt opened.'
           : 'Open Quick Settings edit panel to add Odot Voice.';
     });
+  }
+
+  Future<void> _openSiriVoiceShortcutsModal() async {
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
+    final theme = ref.read(odotThemeExtensionProvider);
+    final caps = ref.read(deviceCapabilitiesProvider);
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.52),
+      builder: (dialogContext) => _SiriVoiceShortcutsDialog(
+        theme: theme,
+        capabilities: caps,
+      ),
+    );
   }
 
   Future<void> _handleExportBackup() async {
@@ -288,6 +349,7 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
     final caps = ref.watch(deviceCapabilitiesProvider);
     final profiles = ref.watch(profilesStreamProvider).valueOrNull ?? const [];
     final activeProfile = ref.watch(activeProfileProvider);
+    final pendingDeleted = ref.watch(pendingDeletedProfileProvider);
     final activeFont = ref.watch(fontStyleProvider);
     final autoGoLiveOnVoice = ref.watch(autoGoLiveOnVoiceProvider);
     final hapticsEnabled = ref.watch(hapticsEnabledProvider);
@@ -339,10 +401,10 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
                 ),
                 const SizedBox(height: 18),
 
-                // 1. Active Profile Selector
+                // 1. Active Profile Selector & Controls
                 _SectionLabel(label: 'PROFILE', theme: theme),
                 const SizedBox(height: 10),
-                _ProfileSelectorRow(
+                _ProfileSelectorList(
                   profiles: profiles,
                   activeProfile: activeProfile,
                   theme: theme,
@@ -360,6 +422,26 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
                       _isMutatingProfile = false;
                     }
                   },
+                  onToggleProfileCheckboxes: (profile) async {
+                    if (_isMutatingProfile) return;
+                    unawaited(ref.read(odotHapticsProvider).onCardTap());
+                    await ref
+                        .read(noteActionsProvider)
+                        .setProfileShowCheckboxes(
+                          profile.id,
+                          !profile.showCheckboxes,
+                        );
+                  },
+                  onEditProfile: (profile) => _openEditProfileModal(profile),
+                  onDeleteProfile: (profile) async {
+                    if (_isMutatingProfile) return;
+                    _isMutatingProfile = true;
+                    try {
+                      await widget.onDeleteProfileRequested(profile);
+                    } finally {
+                      _isMutatingProfile = false;
+                    }
+                  },
                   onStartAddProfile: () {
                     setState(() => _isAddingProfile = true);
                   },
@@ -369,6 +451,72 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
                     setState(() => _isAddingProfile = false);
                   },
                 ),
+                if (pendingDeleted != null) ...[
+                  const SizedBox(height: 12),
+                  OdotGlassSurface(
+                    key: const ValueKey('sheet_profile_undo_pill'),
+                    borderRadius: BorderRadius.circular(16),
+                    enableBlur: false,
+                    capabilities: caps,
+                    baseTint: theme.donePillBaseTint,
+                    gradientColors: [
+                      theme.donePillTopLeft,
+                      theme.donePillBottomRight,
+                    ],
+                    borderColors: [
+                      theme.donePillBorderTopLeft,
+                      theme.donePillBorderBottomRight,
+                    ],
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Deleted "${pendingDeleted.profile.name}"',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: theme.buttonInk,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        GestureDetector(
+                          key: const ValueKey('sheet_profile_undo_button'),
+                          onTap: () => unawaited(
+                            widget.onUndoDeleteProfileRequested(),
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              color: theme.buttonFrostTopLeft,
+                              border: Border.all(
+                                color: theme.buttonBorderTopLeft,
+                                width: 0.9,
+                              ),
+                            ),
+                            child: Text(
+                              'Undo',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: theme.buttonInk,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
 
                 // 2. Glass Theme Switcher
@@ -447,6 +595,16 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
                       ),
                     );
                   },
+                ),
+                const SizedBox(height: 10),
+                _GlassActionRow(
+                  key: const ValueKey('siri_voice_shortcuts_button'),
+                  title: 'Siri & Voice Shortcuts',
+                  subtitle: 'Capture tasks hands-free, even while closed',
+                  icon: Icons.record_voice_over_rounded,
+                  theme: theme,
+                  capabilities: caps,
+                  onTap: _openSiriVoiceShortcutsModal,
                 ),
                 const SizedBox(height: 10),
                 _GlassActionRow(
@@ -561,8 +719,8 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-class _ProfileSelectorRow extends StatelessWidget {
-  const _ProfileSelectorRow({
+class _ProfileSelectorList extends StatelessWidget {
+  const _ProfileSelectorList({
     required this.profiles,
     required this.activeProfile,
     required this.theme,
@@ -570,6 +728,9 @@ class _ProfileSelectorRow extends StatelessWidget {
     required this.isAddingProfile,
     required this.profileNameController,
     required this.onSelectProfile,
+    required this.onToggleProfileCheckboxes,
+    required this.onEditProfile,
+    required this.onDeleteProfile,
     required this.onStartAddProfile,
     required this.onSubmitNewProfile,
     required this.onCancelAddProfile,
@@ -582,101 +743,272 @@ class _ProfileSelectorRow extends StatelessWidget {
   final bool isAddingProfile;
   final TextEditingController profileNameController;
   final ValueChanged<int> onSelectProfile;
+  final ValueChanged<ProfileModel> onToggleProfileCheckboxes;
+  final ValueChanged<ProfileModel> onEditProfile;
+  final ValueChanged<ProfileModel> onDeleteProfile;
   final VoidCallback onStartAddProfile;
   final VoidCallback onSubmitNewProfile;
   final VoidCallback onCancelAddProfile;
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final profile in profiles)
-          _GlassChip(
-            label: profile.name,
+        for (final profile in profiles) ...[
+          _ProfileRowTile(
+            key: ValueKey('profile_row_${profile.id}'),
+            profile: profile,
             selected: profile.id == activeProfile.id,
             theme: theme,
             capabilities: capabilities,
-            onTap: () => onSelectProfile(profile.id),
+            onSelect: () => onSelectProfile(profile.id),
+            onToggleCheckboxes: () => onToggleProfileCheckboxes(profile),
+            onEdit: () => onEditProfile(profile),
+            onDelete: () => onDeleteProfile(profile),
           ),
-        if (!isAddingProfile)
-          _GlassChip(
-            label: '+ New',
-            selected: false,
-            theme: theme,
-            capabilities: capabilities,
-            onTap: onStartAddProfile,
-          )
-        else
-          SizedBox(
-            width: 170,
-            child: OdotGlassSurface(
-              borderRadius: BorderRadius.circular(999),
-              enableBlur: false,
-              capabilities: capabilities,
-              gradientColors: [
-                theme.buttonFrostTopLeft,
-                theme.buttonFrostBottomRight,
-              ],
-              borderColors: [
-                OdotGlassPalette.electricViolet.withValues(alpha: 0.60),
-                OdotGlassPalette.orchidMagenta.withValues(alpha: 0.50),
-              ],
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('new_profile_name_field'),
-                      controller: profileNameController,
-                      autofocus: true,
-                      maxLength: 24,
-                      onSubmitted: (_) => onSubmitNewProfile(),
-                      style: TextStyle(fontSize: 13.5, color: theme.primaryInk),
-                      decoration: InputDecoration(
-                        hintText: 'Profile name',
-                        hintStyle: TextStyle(
-                          fontSize: 13,
-                          color: theme.placeholderInk,
+          const SizedBox(height: 8),
+        ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: !isAddingProfile
+              ? _GlassChip(
+                  key: const ValueKey('add_profile_button'),
+                  label: '+ New',
+                  selected: false,
+                  theme: theme,
+                  capabilities: capabilities,
+                  onTap: onStartAddProfile,
+                )
+              : SizedBox(
+                  width: 210,
+                  child: OdotGlassSurface(
+                    borderRadius: BorderRadius.circular(999),
+                    enableBlur: false,
+                    capabilities: capabilities,
+                    gradientColors: [
+                      theme.buttonFrostTopLeft,
+                      theme.buttonFrostBottomRight,
+                    ],
+                    borderColors: [
+                      OdotGlassPalette.electricViolet.withValues(alpha: 0.60),
+                      OdotGlassPalette.orchidMagenta.withValues(alpha: 0.50),
+                    ],
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey('new_profile_name_field'),
+                            controller: profileNameController,
+                            autofocus: true,
+                            maxLength: 32,
+                            onSubmitted: (_) => onSubmitNewProfile(),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: theme.primaryInk,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Profile name',
+                              hintStyle: TextStyle(
+                                fontSize: 13,
+                                color: theme.placeholderInk,
+                              ),
+                              counterText: '',
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 8,
+                              ),
+                            ),
+                          ),
                         ),
-                        counterText: '',
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                        GestureDetector(
+                          key: const ValueKey('submit_new_profile_button'),
+                          onTap: onSubmitNewProfile,
+                          child: Icon(
+                            Icons.check_rounded,
+                            size: 18,
+                            color: theme.primaryInk,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        GestureDetector(
+                          onTap: onCancelAddProfile,
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: theme.secondaryInk,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProfileRowTile extends StatelessWidget {
+  const _ProfileRowTile({
+    super.key,
+    required this.profile,
+    required this.selected,
+    required this.theme,
+    required this.capabilities,
+    required this.onSelect,
+    required this.onToggleCheckboxes,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final ProfileModel profile;
+  final bool selected;
+  final OdotThemeExtension theme;
+  final DeviceCapabilities capabilities;
+  final VoidCallback onSelect;
+  final VoidCallback onToggleCheckboxes;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = OdotThemeExtension.fromPreset(profile.themePreset);
+    final ink = selected ? theme.buttonInk : theme.primaryInk;
+
+    return OdotGlassSurface(
+      borderRadius: BorderRadius.circular(16),
+      enableBlur: false,
+      capabilities: capabilities,
+      baseTint: selected ? theme.donePillBaseTint : null,
+      gradientColors: selected
+          ? [theme.donePillTopLeft, theme.donePillBottomRight]
+          : [theme.buttonFrostTopLeft, theme.buttonFrostBottomRight],
+      borderColors: selected
+          ? [theme.donePillBorderTopLeft, theme.donePillBorderBottomRight]
+          : [theme.buttonBorderTopLeft, theme.buttonBorderBottomRight],
+      padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onSelect,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [
+                            preview.orbTopLeft.withValues(alpha: 0.90),
+                            preview.orbBottomRight.withValues(alpha: 0.90),
+                          ],
+                        ),
+                        border: Border.all(
+                          color: preview.cardBorderTopLeft,
+                          width: 0.8,
+                        ),
                       ),
                     ),
-                  ),
-                  GestureDetector(
-                    key: const ValueKey('submit_new_profile_button'),
-                    onTap: onSubmitNewProfile,
-                    child: Icon(
-                      Icons.check_rounded,
-                      size: 18,
-                      color: theme.primaryInk,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        profile.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w500,
+                          color: ink,
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  GestureDetector(
-                    onTap: onCancelAddProfile,
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: theme.secondaryInk,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-      ],
+          const SizedBox(width: 6),
+          // Per-profile Round Checkboxes (○ / ✓) toggle chip
+          Semantics(
+            button: true,
+            toggled: profile.showCheckboxes,
+            label:
+                'Toggle round checkboxes for ${profile.name}',
+            child: GestureDetector(
+              key: ValueKey('menu_profile_checkbox_toggle_${profile.id}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onToggleCheckboxes,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  color: profile.showCheckboxes
+                      ? OdotGlassPalette.electricViolet.withValues(alpha: 0.35)
+                      : ink.withValues(alpha: 0.08),
+                  border: Border.all(
+                    color: profile.showCheckboxes
+                        ? OdotGlassPalette.orchidMagenta.withValues(alpha: 0.65)
+                        : ink.withValues(alpha: 0.16),
+                    width: 0.8,
+                  ),
+                ),
+                child: Text(
+                  profile.showCheckboxes ? '✓' : '○',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    height: 1.0,
+                    color: ink,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 2),
+          IconButton(
+            key: ValueKey('edit_profile_button_${profile.id}'),
+            tooltip: 'Edit ${profile.name}',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            padding: EdgeInsets.zero,
+            onPressed: onEdit,
+            icon: Icon(
+              Icons.edit_outlined,
+              size: 16,
+              color: ink.withValues(alpha: 0.82),
+            ),
+          ),
+          IconButton(
+            key: ValueKey('delete_profile_button_${profile.id}'),
+            tooltip: 'Delete ${profile.name}',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            padding: EdgeInsets.zero,
+            onPressed: onDelete,
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 16,
+              color: OdotGlassPalette.studioCrimson.withValues(alpha: 0.88),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
 class _GlassChip extends StatelessWidget {
   const _GlassChip({
+    super.key,
     required this.label,
     required this.selected,
     required this.theme,
@@ -1061,6 +1393,186 @@ class _GlassActionRow extends StatelessWidget {
               color: theme.secondaryInk,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SiriVoiceShortcutsDialog extends StatelessWidget {
+  const _SiriVoiceShortcutsDialog({
+    required this.theme,
+    required this.capabilities,
+  });
+
+  final OdotThemeExtension theme;
+  final DeviceCapabilities capabilities;
+
+  static const List<({String platform, String phrase, String detail})>
+      _shortcuts = [
+    (
+      platform: 'SIRI (APP OFF)',
+      phrase: '“Hey Siri, Add a todo in ODOT”',
+      detail: 'Captures & queues tasks hands-free even when closed',
+    ),
+    (
+      platform: 'SIRI DIRECT',
+      phrase: '“Hey Siri, Tell ODOT to buy milk at 8 AM”',
+      detail: 'Auto-extracts spoken times & arms your notification',
+    ),
+    (
+      platform: 'GOOGLE ASSISTANT',
+      phrase: '“Hey Google, Create a note in ODOT”',
+      detail: 'Routes Assistant tasks & times straight into your card',
+    ),
+    (
+      platform: 'QUICK LAUNCH',
+      phrase: 'Quick Settings Tile · Lock Screen Control',
+      detail: 'Opens the ODOT Voice Orb directly without splash delay',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      key: const ValueKey('siri_voice_shortcuts_dialog'),
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      child: OdotGlassSurface(
+        borderRadius: BorderRadius.circular(24),
+        blurSigma: 24,
+        borderWidth: 1.1,
+        capabilities: capabilities,
+        baseTint: theme.sheetBackgroundTint,
+        gradientColors: [
+          theme.cardGradientTopLeft,
+          theme.cardGradientBottomRight,
+        ],
+        legacyFallbackColors: [
+          theme.sheetBackgroundTint,
+          theme.sheetBackgroundTint,
+        ],
+        borderColors: [
+          OdotGlassPalette.orchidMagenta.withValues(alpha: 0.45),
+          theme.cardBorderBottomRight,
+        ],
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.record_voice_over_rounded,
+                    size: 20,
+                    color: OdotGlassPalette.orchidMagenta,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Siri & Voice Shortcuts',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w600,
+                        color: theme.primaryInk,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Speak tasks & times anytime. Spoken times automatically bind an alarm pill.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.35,
+                  color: theme.secondaryInk,
+                ),
+              ),
+              const SizedBox(height: 14),
+              for (final item in _shortcuts) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    color: Colors.white.withValues(alpha: 0.06),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      width: 0.9,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.platform,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                          color: OdotGlassPalette.orchidMagenta,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        item.phrase,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: theme.primaryInk,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        item.detail,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: theme.secondaryInk,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              GestureDetector(
+                key: const ValueKey('siri_shortcuts_done_button'),
+                onTap: () => Navigator.of(context).pop(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    gradient: LinearGradient(
+                      colors: [
+                        theme.donePillTopLeft,
+                        theme.donePillBottomRight,
+                      ],
+                    ),
+                    border: Border.all(
+                      color: theme.donePillBorderTopLeft,
+                      width: 1,
+                    ),
+                  ),
+                  child: Center(
+                    child: Text(
+                      'Done',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: theme.buttonInk,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

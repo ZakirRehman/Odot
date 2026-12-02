@@ -21,21 +21,3 @@ struct CaptureOdotIntent: AppIntent {
     return .result()
   }
 }
-
-@available(iOS 16.0, *)
-struct OdotAppShortcuts: AppShortcutsProvider {
-  @AppShortcutsBuilder
-  static var appShortcuts: [AppShortcut] {
-    AppShortcut(
-      intent: CaptureOdotIntent(),
-      phrases: [
-        "Add a note in \(.applicationName)",
-        "Set my note in \(.applicationName)",
-        "Write a note in \(.applicationName)",
-        "Remember in \(.applicationName)"
-      ],
-      shortTitle: "Add Note",
-      systemImageName: "note.text"
-    )
-  }
-}

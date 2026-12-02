@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="odot_widget_description">Your active ODOT note in translucent glass.</string>
+    <string name="shortcut_voice_short">Voice Note</string>
+    <string name="shortcut_voice_long">Capture a voice note in ODOT</string>
+    <string name="shortcut_voice_disabled">Voice capture is unavailable</string>
 </resources>

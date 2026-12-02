@@ -11,6 +11,7 @@ import 'package:odot/domain/voice/logic_cleaner.dart';
 import 'package:odot/platform_bridges/backup_bridge_service.dart';
 import 'package:odot/platform_bridges/home_widget_service.dart';
 import 'package:odot/platform_bridges/lock_screen_service.dart';
+import 'package:odot/platform_bridges/todo_scheduler_bridge.dart';
 import 'package:odot/platform_bridges/voice_bridge_service.dart';
 
 /// Overridden in `main.dart` after async platform detection; defaults to modern
@@ -39,6 +40,12 @@ final lockScreenServiceProvider = Provider<LockScreenService>((ref) {
 
 final homeWidgetServiceProvider = Provider<HomeWidgetService>((ref) {
   return MethodChannelHomeWidgetService();
+});
+
+final todoSchedulerBridgeProvider = Provider<TodoSchedulerBridge>((ref) {
+  final bridge = MethodChannelTodoSchedulerBridge();
+  ref.onDispose(bridge.dispose);
+  return bridge;
 });
 
 final profilesStreamProvider = StreamProvider<List<ProfileModel>>((ref) {

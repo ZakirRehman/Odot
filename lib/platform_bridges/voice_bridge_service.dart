@@ -21,6 +21,7 @@ class SiriCapturedNoteEvent extends VoiceBridgeEvent {
 /// Platform MethodChannel bridge for `com.alldotstudios.odot/voice_bridge`.
 abstract interface class VoiceBridgeService {
   Future<VoiceBridgeEvent?> consumePendingEvent();
+  Future<List<String>> consumePendingVoiceQueue();
   Future<bool> canPinQuickSettingsTile();
   Future<bool> requestAddQuickSettingsTile();
   void setListener(ValueChanged<VoiceBridgeEvent>? listener);
@@ -74,6 +75,24 @@ class MethodChannelVoiceBridgeService implements VoiceBridgeService {
       return null;
     } on PlatformException {
       return null;
+    }
+  }
+
+  @override
+  Future<List<String>> consumePendingVoiceQueue() async {
+    try {
+      final raw = await _channel.invokeListMethod<String>(
+        'consumePendingVoiceQueue',
+      );
+      if (raw == null || raw.isEmpty) return const [];
+      return raw
+          .map((item) => item.trim())
+          .where((item) => item.isNotEmpty)
+          .toList(growable: false);
+    } on MissingPluginException {
+      return const [];
+    } on PlatformException {
+      return const [];
     }
   }
 
@@ -156,6 +175,7 @@ class MethodChannelVoiceBridgeService implements VoiceBridgeService {
 class StubVoiceBridgeService implements VoiceBridgeService {
   ValueChanged<VoiceBridgeEvent>? _listener;
   VoiceBridgeEvent? pendingEvent;
+  final List<String> pendingVoiceQueue = <String>[];
   bool canPinTile = false;
   bool tilePinRequested = false;
 
@@ -164,6 +184,17 @@ class StubVoiceBridgeService implements VoiceBridgeService {
     final event = pendingEvent;
     pendingEvent = null;
     return event;
+  }
+
+  @override
+  Future<List<String>> consumePendingVoiceQueue() async {
+    if (pendingVoiceQueue.isEmpty) return const [];
+    final drained = pendingVoiceQueue
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .toList(growable: false);
+    pendingVoiceQueue.clear();
+    return drained;
   }
 
   @override

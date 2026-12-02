@@ -16,6 +16,7 @@ class OdotBackupPreview {
     required this.profiles,
     required this.notes,
     required this.preferences,
+    this.todos = const [],
   });
 
   final int schemaVersion;
@@ -23,6 +24,7 @@ class OdotBackupPreview {
   final List<ProfileModel> profiles;
   final List<NoteModel> notes;
   final AppPreferencesModel? preferences;
+  final List<TodoItemModel> todos;
 }
 
 /// Schema-versioned offline `.odot` JSON backup serializer & validator.
@@ -30,7 +32,7 @@ class OdotBackupService {
   const OdotBackupService(this._repository);
 
   static const String formatId = 'com.alldotstudios.odot.backup';
-  static const int currentSchemaVersion = 1;
+  static const int currentSchemaVersion = 2;
 
   final NoteRepository _repository;
 
@@ -64,6 +66,7 @@ class OdotBackupService {
               'id': p.id,
               'name': p.name,
               'themeId': p.themePreset.id,
+              'showCheckboxes': p.showCheckboxes,
               'createdAt': p.createdAt.toUtc().toIso8601String(),
             },
           )
@@ -78,6 +81,22 @@ class OdotBackupService {
               'isLive': n.isLive,
               'createdAt': n.createdAt.toUtc().toIso8601String(),
               'updatedAt': n.updatedAt.toUtc().toIso8601String(),
+            },
+          )
+          .toList(growable: false),
+      'todos': snapshot.todos
+          .map(
+            (t) => <String, dynamic>{
+              'id': t.id,
+              'profileId': t.profileId,
+              'noteId': t.noteId,
+              'content': t.content,
+              'isCompleted': t.isCompleted,
+              'sortOrder': t.sortOrder,
+              'scheduledHour': t.scheduledHour,
+              'scheduledMinute': t.scheduledMinute,
+              'createdAt': t.createdAt.toUtc().toIso8601String(),
+              'updatedAt': t.updatedAt.toUtc().toIso8601String(),
             },
           )
           .toList(growable: false),
@@ -143,6 +162,7 @@ class OdotBackupService {
           name: clampedName,
           themePreset: OdotThemePreset.fromId(item['themeId'] as String?),
           createdAt: _parseDate(item['createdAt']),
+          showCheckboxes: item['showCheckboxes'] == true,
         ),
       );
     }
@@ -195,12 +215,47 @@ class OdotBackupService {
       );
     }
 
+    final todos = <TodoItemModel>[];
+    final rawTodos = decoded['todos'];
+    if (rawTodos is List) {
+      for (final item in rawTodos) {
+        if (item is! Map<String, dynamic>) continue;
+        final id = item['id'];
+        final profileId = item['profileId'];
+        final content = item['content'];
+        if (id is! int ||
+            profileId is! int ||
+            content is! String ||
+            !profileIds.contains(profileId)) {
+          continue;
+        }
+        todos.add(
+          TodoItemModel(
+            id: id,
+            profileId: profileId,
+            noteId: item['noteId'] is int ? item['noteId'] as int : null,
+            content: content,
+            isCompleted: item['isCompleted'] == true,
+            sortOrder: item['sortOrder'] is int ? item['sortOrder'] as int : 0,
+            scheduledHour:
+                item['scheduledHour'] is int ? item['scheduledHour'] as int : null,
+            scheduledMinute: item['scheduledMinute'] is int
+                ? item['scheduledMinute'] as int
+                : null,
+            createdAt: _parseDate(item['createdAt']),
+            updatedAt: _parseDate(item['updatedAt']),
+          ),
+        );
+      }
+    }
+
     return OdotBackupPreview(
       schemaVersion: schemaVersion,
       exportedAt: exportedAt,
       profiles: profiles,
       notes: notes,
       preferences: prefs,
+      todos: todos,
     );
   }
 
@@ -210,6 +265,7 @@ class OdotBackupService {
       OdotBackupSnapshot(
         profiles: preview.profiles,
         notes: preview.notes,
+        todos: preview.todos,
         preferences: preview.preferences ??
             AppPreferencesModel(
               activeProfileId: preview.profiles.first.id,

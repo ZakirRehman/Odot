@@ -5,6 +5,7 @@ import Foundation
 /// `com.alldotstudios.odot/voice_bridge` channel without dropping cold starts.
 enum OdotVoicePendingStore {
   private static let transcriptKey = "odot_pending_siri_transcript"
+  private static let backgroundQueueKey = "odot_pending_siri_queue"
   private static let launchOrbKey = "odot_pending_launch_voice_orb"
   private static let deepLinkLaunchKey = "odot_pending_deep_link_launch"
 
@@ -108,6 +109,43 @@ enum OdotVoicePendingStore {
     for store in stores {
       store.removeObject(forKey: launchOrbKey)
     }
+  }
+
+  static func enqueueBackgroundUtterance(_ transcript: String) {
+    let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    for store in stores {
+      var queue = store.stringArray(forKey: backgroundQueueKey) ?? []
+      queue.append(trimmed)
+      store.set(queue, forKey: backgroundQueueKey)
+      store.synchronize()
+    }
+    NotificationCenter.default.post(
+      name: siriCapturedNotification,
+      object: nil,
+      userInfo: ["transcript": trimmed]
+    )
+  }
+
+  static func consumeBackgroundQueue() -> [String] {
+    var collected: [String] = []
+    for store in stores {
+      let items = store.stringArray(forKey: backgroundQueueKey) ?? []
+      if !items.isEmpty {
+        if collected.isEmpty {
+          collected = items
+        } else {
+          for item in items where !collected.contains(item) {
+            collected.append(item)
+          }
+        }
+        store.removeObject(forKey: backgroundQueueKey)
+        store.synchronize()
+      }
+    }
+    return collected
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
   }
 
   static func repostPendingNotificationsIfNeeded() {

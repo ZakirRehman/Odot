@@ -133,7 +133,7 @@ void main() {
   });
 
   testWidgets(
-      'Flapping left/right cycles cards and sub-threshold drag springs back',
+      'Sliding right advances to next profile, sliding left requests delete, and sub-threshold drag springs back',
       (tester) async {
     final controller = TextEditingController(text: 'Card note');
     final focusNode = FocusNode();
@@ -144,6 +144,7 @@ void main() {
 
     var active = sampleProfiles[0];
     var thresholdHaptics = 0;
+    var deleteRequests = 0;
 
     await tester.pumpWidget(
       StatefulBuilder(
@@ -168,6 +169,7 @@ void main() {
                   onTextChanged: (_) {},
                   onEnterEditMode: () {},
                   onFlapThresholdCrossed: () => thresholdHaptics++,
+                  onSlideLeftDeleteProfile: () => deleteRequests++,
                   onSelectProfile: (id) {
                     setState(() {
                       active = sampleProfiles.firstWhere((p) => p.id == id);
@@ -182,30 +184,31 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Sub-threshold drag (40px < 72px) should spring back without switching.
+    // Sub-threshold drag (40px < 72px) should spring back without switching or deleting.
     await tester.drag(
       find.byKey(const ValueKey('hero_note_card')),
-      const Offset(-40, 0),
+      const Offset(40, 0),
     );
     await tester.pumpAndSettle();
     expect(active.id, 1);
+    expect(deleteRequests, 0);
 
-    // Flap left past threshold -> advances to profile 2 (Work).
-    await tester.drag(
-      find.byKey(const ValueKey('hero_note_card')),
-      const Offset(-140, 0),
-    );
-    await tester.pumpAndSettle();
-    expect(active.id, 2);
-    expect(thresholdHaptics, greaterThanOrEqualTo(1));
-
-    // Flap right past threshold -> returns to profile 1 (Personal).
+    // Slide right past threshold -> advances to profile 2 (Work).
     await tester.drag(
       find.byKey(const ValueKey('hero_note_card')),
       const Offset(140, 0),
     );
     await tester.pumpAndSettle();
-    expect(active.id, 1);
+    expect(active.id, 2);
+    expect(thresholdHaptics, greaterThanOrEqualTo(1));
+
+    // Slide left past threshold -> requests delete on current profile.
+    await tester.drag(
+      find.byKey(const ValueKey('hero_note_card')),
+      const Offset(-140, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(deleteRequests, 1);
   });
 
   testWidgets(
@@ -363,10 +366,10 @@ void main() {
 
     expect(find.text('Personal task'), findsOneWidget);
 
-    // Flap left -> switches active profile to Work and loads Work task.
+    // Slide right -> switches active profile to Work and loads Work task.
     await tester.drag(
       find.byKey(const ValueKey('hero_note_card')),
-      const Offset(-140, 0),
+      const Offset(140, 0),
     );
     await tester.pumpAndSettle();
 

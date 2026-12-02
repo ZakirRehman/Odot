@@ -15,6 +15,7 @@ import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.alldotstudios.odot.alarm.TodoAlarmScheduler
 import com.alldotstudios.odot.live.OdotLiveNotificationService
 import com.alldotstudios.odot.tile.OdotVoiceTileService
 import com.alldotstudios.odot.widget.OdotNoteWidgetProvider
@@ -27,6 +28,7 @@ import java.lang.ref.WeakReference
 class MainActivity : FlutterActivity() {
     private var voiceChannel: MethodChannel? = null
     private var liveSurfaceChannel: MethodChannel? = null
+    private var todoSchedulerChannel: MethodChannel? = null
     private var backupChannel: MethodChannel? = null
     private var pendingVoiceOrbLaunch = false
     private var pendingOpenDeepLink = false
@@ -38,11 +40,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         activeInstance = WeakReference(this)
-        if (isVoiceOrbIntent(intent)) {
-            pendingVoiceOrbLaunch = true
-        } else if (isOdotDeepLinkIntent(intent)) {
-            pendingOpenDeepLink = true
-        }
+        captureIncomingAssistantIntent(intent)
     }
 
     override fun onDestroy() {
@@ -55,6 +53,17 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val capturedTranscript = extractAssistantTranscript(intent)
+        if (capturedTranscript != null) {
+            val channel = voiceChannel
+            if (channel != null) {
+                channel.invokeMethod("siriCapturedNote", mapOf("transcript" to capturedTranscript))
+            } else {
+                enqueueBackgroundVoiceUtterance(this, capturedTranscript)
+                pendingOpenDeepLink = true
+            }
+            return
+        }
         if (isVoiceOrbIntent(intent)) {
             val channel = voiceChannel
             if (channel != null) {
@@ -73,7 +82,17 @@ class MainActivity : FlutterActivity() {
         vChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "consumePendingVoiceEvent" -> {
-                    if (pendingVoiceOrbLaunch) {
+                    val queued = consumeBackgroundVoiceQueue(this)
+                    if (queued.isNotEmpty()) {
+                        pendingVoiceOrbLaunch = false
+                        pendingOpenDeepLink = false
+                        result.success(
+                            mapOf(
+                                "type" to "siriCapturedNote",
+                                "transcript" to queued.joinToString("\n")
+                            )
+                        )
+                    } else if (pendingVoiceOrbLaunch) {
                         pendingVoiceOrbLaunch = false
                         pendingOpenDeepLink = false
                         result.success(mapOf("type" to "launchVoiceOrb"))
@@ -81,8 +100,13 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                 }
+                "consumePendingVoiceQueue" -> {
+                    result.success(consumeBackgroundVoiceQueue(this))
+                }
                 "hasPendingDeepLink" -> {
-                    val hasPending = pendingVoiceOrbLaunch || pendingOpenDeepLink
+                    val hasPending = pendingVoiceOrbLaunch ||
+                        pendingOpenDeepLink ||
+                        hasBackgroundVoiceQueue(this)
                     pendingOpenDeepLink = false
                     result.success(hasPending)
                 }
@@ -256,6 +280,51 @@ class MainActivity : FlutterActivity() {
             }
         }
         liveSurfaceChannel = lChannel
+
+        val tChannel = MethodChannel(messenger, TODO_SCHEDULER_CHANNEL)
+        tChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "scheduleTodo" -> {
+                    val todoId = call.argument<Int>("todoId")
+                    val hour = call.argument<Int>("hour")
+                    val minute = call.argument<Int>("minute")
+                    if (todoId == null || hour == null || minute == null) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    val profileName = call.argument<String>("profileName") ?: "Personal"
+                    val todoTitle = call.argument<String>("todoTitle") ?: "Todo"
+                    val formattedTime = call.argument<String>("formattedTime") ?: ""
+                    TodoAlarmScheduler.scheduleTodo(
+                        context = this,
+                        todoId = todoId,
+                        profileName = profileName,
+                        todoTitle = todoTitle,
+                        hour = hour,
+                        minute = minute,
+                        formattedTime = formattedTime,
+                    )
+                    result.success(null)
+                }
+                "cancelTodo" -> {
+                    val todoId = call.argument<Int>("todoId")
+                    if (todoId != null) {
+                        TodoAlarmScheduler.cancelTodo(this, todoId)
+                    }
+                    result.success(null)
+                }
+                "cancelTodos" -> {
+                    val todoIds = call.argument<List<Int>>("todoIds") ?: emptyList()
+                    TodoAlarmScheduler.cancelTodos(this, todoIds)
+                    result.success(null)
+                }
+                "consumePendingMarkDoneTodoIds" -> {
+                    result.success(TodoAlarmScheduler.consumePendingMarkDoneTodoIds(this))
+                }
+                else -> result.notImplemented()
+            }
+        }
+        todoSchedulerChannel = tChannel
     }
 
     override fun onRequestPermissionsResult(
@@ -313,6 +382,23 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun deliverTodoMarkDoneToFlutter(todoId: Int) {
+        todoSchedulerChannel?.invokeMethod(
+            "markTodoDoneFromNotification",
+            mapOf("todoId" to todoId),
+            object : MethodChannel.Result {
+                override fun success(result: Any?) {
+                    if (result == true) {
+                        TodoAlarmScheduler.removePendingMarkDoneTodoId(this@MainActivity, todoId)
+                    }
+                }
+
+                override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {}
+                override fun notImplemented() {}
+            }
+        )
+    }
+
     private fun deliverStopLiveToFlutter() {
         liveSurfaceChannel?.invokeMethod("stopLiveFromNotification", null, object : MethodChannel.Result {
             override fun success(result: Any?) {
@@ -327,6 +413,31 @@ class MainActivity : FlutterActivity() {
             override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {}
             override fun notImplemented() {}
         })
+    }
+
+    private fun captureIncomingAssistantIntent(intent: Intent?) {
+        val capturedTranscript = extractAssistantTranscript(intent)
+        if (capturedTranscript != null) {
+            enqueueBackgroundVoiceUtterance(this, capturedTranscript)
+            pendingOpenDeepLink = true
+            return
+        }
+        if (isVoiceOrbIntent(intent)) {
+            pendingVoiceOrbLaunch = true
+        } else if (isOdotDeepLinkIntent(intent)) {
+            pendingOpenDeepLink = true
+        }
+    }
+
+    private fun extractAssistantTranscript(intent: Intent?): String? {
+        if (intent == null) return null
+        val candidate = intent.getStringExtra("thing.name")
+            ?: intent.getStringExtra("name")
+            ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+            ?: intent.data?.getQueryParameter("text")
+            ?: intent.data?.getQueryParameter("note")
+        val trimmed = candidate?.trim()
+        return if (!trimmed.isNullOrEmpty()) trimmed else null
     }
 
     private fun isVoiceOrbIntent(intent: Intent?): Boolean {
@@ -347,13 +458,39 @@ class MainActivity : FlutterActivity() {
         const val ACTION_LAUNCH_VOICE_ORB = "com.alldotstudios.odot.ACTION_LAUNCH_VOICE_ORB"
         private const val VOICE_BRIDGE_CHANNEL = "com.alldotstudios.odot/voice_bridge"
         private const val LIVE_SURFACE_CHANNEL = "com.alldotstudios.odot/live_surface"
+        private const val TODO_SCHEDULER_CHANNEL = "com.alldotstudios.odot/todo_scheduler"
         private const val BACKUP_BRIDGE_CHANNEL = "com.alldotstudios.odot/backup_bridge"
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 601
         private const val REQUEST_CODE_PICK_BACKUP = 603
         private const val LIVE_PREFS = "odot_live_prefs"
         private const val KEY_PENDING_STOP_LIVE = "pending_stop_live"
+        private const val VOICE_PREFS = "odot_voice_prefs"
+        private const val KEY_PENDING_VOICE_QUEUE = "pending_voice_queue"
 
         private var activeInstance: WeakReference<MainActivity>? = null
+
+        private fun enqueueBackgroundVoiceUtterance(context: Context, transcript: String) {
+            val trimmed = transcript.trim()
+            if (trimmed.isEmpty()) return
+            val prefs = context.getSharedPreferences(VOICE_PREFS, Context.MODE_PRIVATE)
+            val existing = prefs.getString(KEY_PENDING_VOICE_QUEUE, null)
+            val combined = if (existing.isNullOrBlank()) trimmed else "$existing\n$trimmed"
+            prefs.edit().putString(KEY_PENDING_VOICE_QUEUE, combined).apply()
+        }
+
+        private fun hasBackgroundVoiceQueue(context: Context): Boolean {
+            val raw = context.getSharedPreferences(VOICE_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_PENDING_VOICE_QUEUE, null)
+            return !raw.isNullOrBlank()
+        }
+
+        private fun consumeBackgroundVoiceQueue(context: Context): List<String> {
+            val prefs = context.getSharedPreferences(VOICE_PREFS, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_PENDING_VOICE_QUEUE, null)
+            if (raw.isNullOrBlank()) return emptyList()
+            prefs.edit().remove(KEY_PENDING_VOICE_QUEUE).apply()
+            return raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        }
 
         fun markPendingStopLive(context: Context) {
             context.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE)
@@ -362,6 +499,13 @@ class MainActivity : FlutterActivity() {
                 .apply()
             activeInstance?.get()?.runOnUiThread {
                 activeInstance?.get()?.deliverStopLiveToFlutter()
+            }
+        }
+
+        fun markPendingTodoDone(context: Context, todoId: Int) {
+            TodoAlarmScheduler.addPendingMarkDoneTodoId(context, todoId)
+            activeInstance?.get()?.runOnUiThread {
+                activeInstance?.get()?.deliverTodoMarkDoneToFlutter(todoId)
             }
         }
     }

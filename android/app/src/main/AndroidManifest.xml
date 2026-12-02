@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <application
         android:label="odot"
@@ -36,6 +37,9 @@
                 <data android:scheme="odot" android:host="voice"/>
                 <data android:scheme="odot" android:host="open"/>
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
         <service
             android:name=".tile.OdotVoiceTileService"
@@ -66,6 +70,9 @@
         </service>
         <receiver
             android:name=".live.OdotLiveActionReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".alarm.TodoAlarmReceiver"
             android:exported="false" />
         <receiver
             android:name=".widget.OdotNoteWidgetProvider"

@@ -7,18 +7,22 @@ import 'package:odot/core/capabilities/device_capabilities.dart';
 import 'package:odot/core/theme/glass_surface.dart';
 import 'package:odot/core/theme/odot_palette.dart';
 import 'package:odot/core/theme/odot_theme_ext.dart';
+import 'package:odot/data/repositories/note_repository.dart';
 import 'package:odot/domain/models/note_model.dart';
 import 'package:odot/domain/models/profile_model.dart';
 import 'package:odot/domain/voice/local_stt_service.dart';
 import 'package:odot/platform_bridges/lock_screen_service.dart';
+import 'package:odot/platform_bridges/todo_scheduler_bridge.dart';
 import 'package:odot/platform_bridges/voice_bridge_service.dart';
 import 'package:odot/presentation/providers/note_providers.dart';
 import 'package:odot/presentation/providers/theme_provider.dart';
+import 'package:odot/presentation/widgets/alarm_wheel_time_picker.dart';
 import 'package:odot/presentation/widgets/aurora_backdrop.dart';
 import 'package:odot/presentation/widgets/menu_bottom_sheet.dart';
 import 'package:odot/presentation/widgets/odot_fanned_card_deck.dart';
 import 'package:odot/presentation/widgets/odot_logo_mark.dart';
 import 'package:odot/presentation/widgets/onboarding_glass_tour.dart';
+import 'package:odot/presentation/widgets/profile_modals.dart';
 import 'package:odot/presentation/widgets/voice_orb_overlay.dart';
 
 export 'package:odot/presentation/widgets/odot_fanned_card_deck.dart'
@@ -48,8 +52,11 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
   bool _trashPressed = false;
   bool _voiceOverlayOpen = false;
   Timer? _draftSaveDebounce;
+  Timer? _undoDeleteTimer;
+  Future<void> Function()? _flushTodoBodyEdits;
   late final VoiceBridgeService _voiceBridge;
   late final LockScreenService _lockScreenService;
+  late final TodoSchedulerBridge _todoSchedulerBridge;
   late final LocalSttService _sttService;
 
   @override
@@ -61,19 +68,13 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     _voiceBridge.setListener(_handleVoiceBridgeEvent);
     _lockScreenService = ref.read(lockScreenServiceProvider);
     _lockScreenService.setStopLiveListener(_handleStopLiveFromNotification);
+    _todoSchedulerBridge = ref.read(todoSchedulerBridgeProvider);
+    _todoSchedulerBridge.setMarkDoneListener(_handleMarkTodoDoneFromNotification);
     _sttService = ref.read(localSttServiceProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       unawaited(_sttService.preWarm());
-      if (await _lockScreenService.consumePendingStopLive()) {
-        if (!mounted) return;
-        await ref.read(noteActionsProvider).stopLiveFromNotification();
-      }
-      if (!mounted) return;
-      final pending = await _voiceBridge.consumePendingEvent();
-      if (pending != null && mounted) {
-        _handleVoiceBridgeEvent(pending);
-      }
+      await _drainPlatformTriggers();
     });
   }
 
@@ -82,7 +83,9 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     WidgetsBinding.instance.removeObserver(this);
     _voiceBridge.setListener(null);
     _lockScreenService.setStopLiveListener(null);
+    _todoSchedulerBridge.setMarkDoneListener(null);
     _draftSaveDebounce?.cancel();
+    _undoDeleteTimer?.cancel();
     _focusNode
       ..removeListener(_handleFocusChange)
       ..dispose();
@@ -94,6 +97,9 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
+      if (_flushTodoBodyEdits != null && mounted) {
+        unawaited(_flushTodoBodyEdits!());
+      }
       if (_draftSaveDebounce?.isActive ?? false) {
         _draftSaveDebounce?.cancel();
         if (mounted) {
@@ -102,24 +108,55 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
       }
     } else if (state == AppLifecycleState.resumed) {
       unawaited(_sttService.preWarm());
-      Future<void>(() async {
-        if (!mounted) return;
-        if (await _lockScreenService.consumePendingStopLive()) {
-          if (!mounted) return;
-          await ref.read(noteActionsProvider).stopLiveFromNotification();
-        }
-        if (!mounted) return;
-        final pending = await _voiceBridge.consumePendingEvent();
-        if (pending != null && mounted) {
-          _handleVoiceBridgeEvent(pending);
-        }
-      });
+      unawaited(_drainPlatformTriggers());
     }
+  }
+
+  Future<void> _drainPlatformTriggers() async {
+    if (!mounted) return;
+    if (await _lockScreenService.consumePendingStopLive()) {
+      if (!mounted) return;
+      await ref.read(noteActionsProvider).stopLiveFromNotification();
+    }
+    if (!mounted) return;
+    final pendingDoneIds =
+        await _todoSchedulerBridge.consumePendingMarkDoneTodoIds();
+    for (final todoId in pendingDoneIds) {
+      if (!mounted) return;
+      await ref.read(noteActionsProvider).markTodoDoneFromNotification(todoId);
+    }
+    if (!mounted) return;
+    final queuedNote =
+        await ref.read(noteActionsProvider).drainPendingBackgroundVoiceQueue();
+    if (queuedNote != null && mounted) {
+      _syncControllerAfterVoiceSave(queuedNote);
+    }
+    if (!mounted) return;
+    final pending = await _voiceBridge.consumePendingEvent();
+    if (pending != null && mounted) {
+      await _handleVoiceBridgeEvent(pending);
+    }
+  }
+
+  void _syncControllerAfterVoiceSave(NoteModel saved) {
+    _hydratedProfileId = saved.profileId;
+    _textController.text = saved.content;
+    _textController.selection = TextSelection.collapsed(
+      offset: saved.content.length,
+    );
+    setState(() {
+      _mode = OdotCardMode.action;
+    });
   }
 
   Future<void> _handleStopLiveFromNotification() async {
     if (!mounted) return;
     await ref.read(noteActionsProvider).stopLiveFromNotification();
+  }
+
+  Future<void> _handleMarkTodoDoneFromNotification(int todoId) async {
+    if (!mounted) return;
+    await ref.read(noteActionsProvider).markTodoDoneFromNotification(todoId);
   }
 
   void _handleFocusChange() {
@@ -165,18 +202,69 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
   Future<void> _handleDoneTap() async {
     if (_isMutating || _isDismissing) return;
     final haptics = ref.read(odotHapticsProvider);
-    final text = _textController.text;
-    if (text.trim().isEmpty) {
-      // Empty-note guard: never enter Action Mode with an empty note.
-      unawaited(haptics.onCardTap());
-      _focusNode.requestFocus();
-      return;
-    }
+    final activeProfile = ref.read(activeProfileProvider);
 
     _isMutating = true;
     _draftSaveDebounce?.cancel();
-    _focusNode.unfocus();
     try {
+      if (activeProfile.showCheckboxes) {
+        await _flushTodoBodyEdits?.call();
+        if (!mounted) return;
+        final todos = ref.read(activeTodoItemsStreamProvider).valueOrNull ??
+            await ref.read(noteRepositoryProvider).getTodoItems(activeProfile.id);
+        if (todos.isEmpty) {
+          final starterText = _textController.text;
+          if (starterText.trim().isEmpty) {
+            unawaited(haptics.onCardTap());
+            _focusNode.requestFocus();
+            return;
+          }
+          _focusNode.unfocus();
+          final committed =
+              await ref.read(noteActionsProvider).commitNote(starterText);
+          if (!mounted || committed == null) return;
+          unawaited(haptics.onDoneCommit(isMounted: () => mounted));
+          setState(() {
+            _mode = OdotCardMode.action;
+          });
+          return;
+        }
+
+        await ref
+            .read(noteActionsProvider)
+            .pruneEmptyTodoItems(profileId: activeProfile.id);
+        if (!mounted) return;
+        final remaining = await ref
+            .read(noteRepositoryProvider)
+            .getTodoItems(activeProfile.id);
+        if (remaining.isEmpty) {
+          unawaited(haptics.onCardTap());
+          _textController.clear();
+          _focusNode.requestFocus();
+          return;
+        }
+        _textController.text = remaining
+            .map((t) => t.content.trim())
+            .where((c) => c.isNotEmpty)
+            .join('\n');
+        _focusNode.unfocus();
+        FocusManager.instance.primaryFocus?.unfocus();
+        unawaited(haptics.onDoneCommit(isMounted: () => mounted));
+        setState(() {
+          _mode = OdotCardMode.action;
+        });
+        return;
+      }
+
+      final text = _textController.text;
+      if (text.trim().isEmpty) {
+        // Empty-note guard: never enter Action Mode with an empty note.
+        unawaited(haptics.onCardTap());
+        _focusNode.requestFocus();
+        return;
+      }
+
+      _focusNode.unfocus();
       final committed = await ref.read(noteActionsProvider).commitNote(text);
       if (!mounted || committed == null) return;
       unawaited(haptics.onDoneCommit(isMounted: () => mounted));
@@ -190,6 +278,9 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
 
   void _enterEditMode() {
     if (_isDismissing || _isMutating) return;
+    final profile = ref.read(activeProfileProvider);
+    final todos =
+        ref.read(activeTodoItemsStreamProvider).valueOrNull ?? const [];
     unawaited(ref.read(odotHapticsProvider).onCardTap());
     _textController.selection = TextSelection.collapsed(
       offset: _textController.text.length,
@@ -197,14 +288,16 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     setState(() {
       _mode = OdotCardMode.edit;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _textController.selection = TextSelection.collapsed(
-          offset: _textController.text.length,
-        );
-        _focusNode.requestFocus();
-      }
-    });
+    if (!profile.showCheckboxes || todos.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _textController.selection = TextSelection.collapsed(
+            offset: _textController.text.length,
+          );
+          _focusNode.requestFocus();
+        }
+      });
+    }
   }
 
   Future<void> _handleArchiveTap() async {
@@ -331,15 +424,8 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
       return;
     }
 
-    _hydratedProfileId = saved.profileId;
-    _textController.text = saved.content;
-    _textController.selection = TextSelection.collapsed(
-      offset: saved.content.length,
-    );
+    _syncControllerAfterVoiceSave(saved);
     unawaited(ref.read(odotHapticsProvider).onVoiceCommit());
-    setState(() {
-      _mode = OdotCardMode.action;
-    });
 
     final outcome = ref.read(liveSurfaceOutcomeProvider);
     if (outcome != null && outcome.isPermissionDenied) {
@@ -439,8 +525,198 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     unawaited(ref.read(noteActionsProvider).switchProfile(profileId));
   }
 
+  void _startDeleteUndoTimer(DeletedProfileSnapshot snapshot) {
+    _undoDeleteTimer?.cancel();
+    ref.read(pendingDeletedProfileProvider.notifier).state = snapshot;
+    _undoDeleteTimer = Timer(const Duration(seconds: 4), () {
+      if (!mounted) return;
+      ref.read(pendingDeletedProfileProvider.notifier).state = null;
+    });
+  }
+
+  Future<void> _handleDeleteProfileRequested(ProfileModel profile) async {
+    if (_isDismissing || _isMutating) return;
+    final profiles = ref.read(profilesStreamProvider).valueOrNull ?? const [];
+    final haptics = ref.read(odotHapticsProvider);
+
+    if (profiles.length <= 1) {
+      final theme = ref.read(odotThemeExtensionProvider);
+      final caps = ref.read(deviceCapabilitiesProvider);
+      final confirmed = await showClearTodosPromptDialog(
+        context,
+        profileName: profile.name,
+        theme: theme,
+        capabilities: caps,
+      );
+      if (!mounted || confirmed != true) return;
+      _isMutating = true;
+      try {
+        _draftSaveDebounce?.cancel();
+        await ref
+            .read(noteActionsProvider)
+            .clearActiveTodos(profileId: profile.id);
+        if (!mounted) return;
+        unawaited(haptics.onCardTap());
+        _textController.clear();
+        setState(() {
+          _mode = OdotCardMode.edit;
+        });
+      } finally {
+        _isMutating = false;
+      }
+      return;
+    }
+
+    _isMutating = true;
+    try {
+      _draftSaveDebounce?.cancel();
+      final snapshot =
+          await ref.read(noteActionsProvider).deleteProfile(profile.id);
+      if (!mounted || snapshot == null) return;
+      unawaited(haptics.onDoneCommit(isMounted: () => mounted));
+      _hydratedProfileId = null;
+      _startDeleteUndoTimer(snapshot);
+    } finally {
+      _isMutating = false;
+    }
+  }
+
+  Future<void> _handleUndoDeleteProfile() async {
+    _undoDeleteTimer?.cancel();
+    final snapshot = ref.read(pendingDeletedProfileProvider);
+    ref.read(pendingDeletedProfileProvider.notifier).state = null;
+    if (snapshot == null) return;
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
+    _hydratedProfileId = null;
+    await ref.read(noteActionsProvider).restoreDeletedProfile(snapshot);
+  }
+
+  Future<void> _handleLongPressProfileBadge() async {
+    if (_isDismissing || _isMutating) return;
+    final profile = ref.read(activeProfileProvider);
+    final theme = ref.read(odotThemeExtensionProvider);
+    final caps = ref.read(deviceCapabilitiesProvider);
+    final result = await showProfileEditDialog(
+      context,
+      profile: profile,
+      theme: theme,
+      capabilities: caps,
+    );
+    if (!mounted || result == null) return;
+
+    final actions = ref.read(noteActionsProvider);
+    switch (result) {
+      case ProfileEditSaved(
+          :final name,
+          :final themePreset,
+          :final showCheckboxes,
+        ):
+        if (name != profile.name) {
+          await actions.renameProfile(profile.id, name);
+        }
+        if (themePreset != profile.themePreset) {
+          await actions.setThemePresetForProfile(profile.id, themePreset);
+        }
+        if (showCheckboxes != profile.showCheckboxes) {
+          await _handleToggleShowCheckboxes(showCheckboxes);
+        }
+      case ProfileEditDeleteRequested():
+        await _handleDeleteProfileRequested(profile);
+    }
+  }
+
+  Future<void> _handleToggleShowCheckboxes(bool enabled) async {
+    if (_isDismissing || _isMutating) return;
+    final profile = ref.read(activeProfileProvider);
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
+    _draftSaveDebounce?.cancel();
+
+    if (enabled) {
+      await ref.read(noteActionsProvider).saveDraft(_textController.text);
+    } else {
+      await _flushTodoBodyEdits?.call();
+      await ref
+          .read(noteActionsProvider)
+          .pruneEmptyTodoItems(profileId: profile.id);
+      if (!mounted) return;
+      final todos =
+          await ref.read(noteRepositoryProvider).getTodoItems(profile.id);
+      final joined = todos
+          .map((t) => t.content.trim())
+          .where((c) => c.isNotEmpty)
+          .join('\n');
+      _textController.text = joined;
+      _textController.selection =
+          TextSelection.collapsed(offset: joined.length);
+    }
+
+    if (!mounted) return;
+    await ref
+        .read(noteActionsProvider)
+        .setProfileShowCheckboxes(profile.id, enabled);
+  }
+
+  Future<void> _handleToggleTodo(int todoId) async {
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
+    await _flushTodoBodyEdits?.call();
+    await ref.read(noteActionsProvider).toggleTodoCompleted(todoId);
+  }
+
+  Future<void> _handleOpenTimePicker(TodoItemModel todo) async {
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
+    await _flushTodoBodyEdits?.call();
+    if (!mounted) return;
+    final theme = ref.read(odotThemeExtensionProvider);
+    final caps = ref.read(deviceCapabilitiesProvider);
+    final result = await showAlarmWheelTimePicker(
+      context,
+      initialHour: todo.scheduledHour,
+      initialMinute: todo.scheduledMinute,
+      theme: theme,
+      capabilities: caps,
+    );
+    if (!mounted || result == null) return;
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
+    switch (result) {
+      case AlarmTimeSet(:final hour, :final minute):
+        await ref.read(noteActionsProvider).setTodoScheduledTime(
+              todo.id,
+              hour: hour,
+              minute: minute,
+            );
+      case AlarmTimeCleared():
+        await ref.read(noteActionsProvider).setTodoScheduledTime(
+              todo.id,
+              hour: null,
+              minute: null,
+            );
+    }
+  }
+
+  Future<void> _handleDeleteTodo(int todoId) async {
+    unawaited(ref.read(odotHapticsProvider).onCardTap());
+    await ref.read(noteActionsProvider).deleteTodoItem(todoId);
+    if (!mounted) return;
+    final profile = ref.read(activeProfileProvider);
+    final remaining =
+        await ref.read(noteRepositoryProvider).getTodoItems(profile.id);
+    if (!mounted) return;
+    final joined = remaining
+        .map((t) => t.content.trim())
+        .where((c) => c.isNotEmpty)
+        .join('\n');
+    _textController.text = joined;
+    if (joined.isEmpty && _mode == OdotCardMode.action) {
+      setState(() {
+        _mode = OdotCardMode.edit;
+      });
+    }
+  }
+
   Future<void> _openMenuSheet() async {
     _focusNode.unfocus();
+    await _flushTodoBodyEdits?.call();
+    if (!mounted) return;
     await OdotMenuSheet.show(
       context,
       onNoteRestored: (restored) {
@@ -461,6 +737,8 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
         _draftSaveDebounce?.cancel();
         _hydratedProfileId = null;
       },
+      onDeleteProfileRequested: _handleDeleteProfileRequested,
+      onUndoDeleteProfileRequested: _handleUndoDeleteProfile,
     );
   }
 
@@ -473,6 +751,9 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     final profiles = ref.watch(profilesStreamProvider).valueOrNull ?? const [];
     final activeProfile = ref.watch(activeProfileProvider);
     final activeNoteAsync = ref.watch(activeNoteStreamProvider);
+    final todos =
+        ref.watch(activeTodoItemsStreamProvider).valueOrNull ?? const [];
+    final pendingDeleted = ref.watch(pendingDeletedProfileProvider);
     final liveProfileIds =
         ref.watch(liveProfileIdsStreamProvider).valueOrNull ?? const <int>{};
     final hasCompletedOnboarding =
@@ -606,6 +887,7 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
                               child: _buildHeroCard(
                                 profiles: profiles,
                                 activeProfile: activeProfile,
+                                todos: todos,
                                 liveProfileIds: liveProfileIds,
                                 theme: theme,
                                 caps: caps,
@@ -660,6 +942,18 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
         ),
       ),
     ),
+        if (pendingDeleted != null)
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 18 + MediaQuery.paddingOf(context).bottom,
+            child: _FloatingUndoDeleteBar(
+              profileName: pendingDeleted.profile.name,
+              theme: theme,
+              capabilities: caps,
+              onUndo: _handleUndoDeleteProfile,
+            ),
+          ),
         if (!hasCompletedOnboarding)
           OnboardingGlassTour(
             theme: theme,
@@ -677,6 +971,7 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
   Widget _buildHeroCard({
     required List<ProfileModel> profiles,
     required ProfileModel activeProfile,
+    required List<TodoItemModel> todos,
     required Set<int> liveProfileIds,
     required OdotThemeExtension theme,
     required DeviceCapabilities caps,
@@ -688,6 +983,7 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
     return OdotFannedCardDeck(
       profiles: profiles,
       activeProfile: activeProfile,
+      todos: todos,
       liveProfileIds: liveProfileIds,
       mode: _mode,
       theme: theme,
@@ -702,6 +998,21 @@ class _OdotMainScreenState extends ConsumerState<OdotMainScreen>
       onSelectProfile: _handleDeckProfileSelected,
       onFlapThresholdCrossed: () =>
           unawaited(ref.read(odotHapticsProvider).onCardTap()),
+      onSlideLeftDeleteProfile: () =>
+          unawaited(_handleDeleteProfileRequested(activeProfile)),
+      onLongPressProfileBadge: () => unawaited(_handleLongPressProfileBadge()),
+      onToggleShowCheckboxes: (enabled) =>
+          unawaited(_handleToggleShowCheckboxes(enabled)),
+      onToggleTodo: (todoId) => unawaited(_handleToggleTodo(todoId)),
+      onDeleteTodo: (todoId) => unawaited(_handleDeleteTodo(todoId)),
+      onUpdateTodoText: (todoId, content) => ref
+          .read(noteActionsProvider)
+          .updateTodoItemContent(todoId, content),
+      onAddTodo: (content) => ref
+          .read(noteActionsProvider)
+          .addTodoItem(content, profileId: activeProfile.id),
+      onOpenTimePicker: (todo) => unawaited(_handleOpenTimePicker(todo)),
+      onRegisterFlushPendingEdits: (flush) => _flushTodoBodyEdits = flush,
     );
   }
 
@@ -1116,5 +1427,87 @@ class _VoiceOrbPainter extends CustomPainter {
   @override
   bool shouldRepaint(_VoiceOrbPainter oldDelegate) {
     return oldDelegate.color != color || oldDelegate.accent != accent;
+  }
+}
+
+class _FloatingUndoDeleteBar extends StatelessWidget {
+  const _FloatingUndoDeleteBar({
+    required this.profileName,
+    required this.theme,
+    required this.capabilities,
+    required this.onUndo,
+  });
+
+  final String profileName;
+  final OdotThemeExtension theme;
+  final DeviceCapabilities capabilities;
+  final VoidCallback onUndo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: OdotGlassSurface(
+        key: const ValueKey('profile_undo_pill'),
+        borderRadius: BorderRadius.circular(999),
+        blurSigma: 20,
+        borderWidth: 1.1,
+        capabilities: capabilities,
+        baseTint: theme.donePillBaseTint,
+        gradientColors: [
+          theme.donePillTopLeft,
+          theme.donePillBottomRight,
+        ],
+        borderColors: [
+          theme.donePillBorderTopLeft,
+          theme.donePillBorderBottomRight,
+        ],
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Deleted "$profileName"',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                  color: theme.buttonInk,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            GestureDetector(
+              key: const ValueKey('profile_undo_button'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onUndo,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  color: theme.buttonFrostTopLeft,
+                  border: Border.all(
+                    color: theme.buttonBorderTopLeft,
+                    width: 0.9,
+                  ),
+                ),
+                child: Text(
+                  'Undo',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: theme.buttonInk,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
