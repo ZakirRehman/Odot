@@ -392,30 +392,32 @@ class _OdotFannedCardDeckState extends State<OdotFannedCardDeck>
         final cardWidth = math.max(120.0, maxW - leftInset - rightInset);
         final cardHeight = math.max(120.0, maxH - topInset - bottomInset);
 
-        return AnimatedBuilder(
-          animation: Listenable.merge([_tiltController, _promoteController]),
-          builder: (context, _) {
-            return Stack(
-              clipBehavior: Clip.none,
-              children: [
-                for (var i = slots.length - 1; i >= 1; i--)
-                  _buildBackgroundSlot(
-                    slot: slots[i],
+        return RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_tiltController, _promoteController]),
+            builder: (context, _) {
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  for (var i = slots.length - 1; i >= 1; i--)
+                    _buildBackgroundSlot(
+                      slot: slots[i],
+                      leftInset: leftInset,
+                      topInset: topInset,
+                      cardWidth: cardWidth,
+                      cardHeight: cardHeight,
+                    ),
+                  _buildFrontSlot(
+                    slot: slots.first,
                     leftInset: leftInset,
                     topInset: topInset,
                     cardWidth: cardWidth,
                     cardHeight: cardHeight,
                   ),
-                _buildFrontSlot(
-                  slot: slots.first,
-                  leftInset: leftInset,
-                  topInset: topInset,
-                  cardWidth: cardWidth,
-                  cardHeight: cardHeight,
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         );
       },
     );

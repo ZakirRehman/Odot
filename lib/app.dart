@@ -22,11 +22,19 @@ class OdotApp extends ConsumerWidget {
     final overlayStyle = isLight
         ? SystemUiOverlayStyle.dark.copyWith(
             statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.dark,
+            statusBarBrightness: Brightness.light,
             systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarIconBrightness: Brightness.dark,
+            systemNavigationBarContrastEnforced: false,
           )
         : SystemUiOverlayStyle.light.copyWith(
             statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.light,
+            statusBarBrightness: Brightness.dark,
             systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarIconBrightness: Brightness.light,
+            systemNavigationBarContrastEnforced: false,
           );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(

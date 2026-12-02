@@ -189,7 +189,7 @@ class _VoiceOrbOverlayState extends ConsumerState<VoiceOrbOverlay>
         child: OdotGlassSurface(
           key: const ValueKey('voice_orb_overlay'),
           borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-          blurSigma: 26,
+          blurSigma: 22,
           borderWidth: 1.2,
           capabilities: caps,
           baseTint: theme.sheetBackgroundTint,

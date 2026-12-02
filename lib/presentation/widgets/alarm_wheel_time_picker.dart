@@ -91,7 +91,7 @@ class _AlarmWheelTimePickerSheetState
       child: OdotGlassSurface(
         key: const ValueKey('alarm_wheel_sheet'),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-        blurSigma: 24,
+        blurSigma: 22,
         borderWidth: 1.2,
         capabilities: caps,
         baseTint: theme.sheetBackgroundTint,

@@ -15,8 +15,9 @@ class OdotHaptics {
     await HapticFeedback.selectionClick();
   }
 
-  /// Heartbeat double-pulse when activating `● Live`, or single light pulse
-  /// when turning `● Live` off.
+  /// Crisp double-tap when activating `● Live`, or single subtle light tick
+  /// when turning `● Live` off. Tuned with `mediumImpact`/`selectionClick`/
+  /// `lightImpact` so Android linear actuators stay sharp rather than buzzy.
   Future<void> onGoLiveActivated({
     required bool isLive,
     bool Function()? isMounted,
@@ -26,10 +27,10 @@ class OdotHaptics {
       await HapticFeedback.lightImpact();
       return;
     }
-    await HapticFeedback.heavyImpact();
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    if (isMounted != null && !isMounted()) return;
     await HapticFeedback.mediumImpact();
+    await Future<void>.delayed(const Duration(milliseconds: 65));
+    if (isMounted != null && !isMounted()) return;
+    await HapticFeedback.lightImpact();
   }
 
   /// Tactile confirmation when cleaned voice text lands into the active card.

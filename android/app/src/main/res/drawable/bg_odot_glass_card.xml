@@ -1,39 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 1dp Royal Purple (#8A38D9) -> Orchid Magenta (#EC72F7) gradient border -->
+    <!-- 1.2dp Royal Purple (#581DB8) -> Electric Violet (#8A38D9) -> Orchid Magenta (#EC72F7) glass rim -->
     <item>
         <shape android:shape="rectangle">
-            <corners android:radius="22dp" />
+            <corners android:radius="20dp" />
             <gradient
                 android:angle="315"
-                android:startColor="#8A38D9"
+                android:startColor="#581DB8"
+                android:centerColor="#8A38D9"
                 android:endColor="#EC72F7" />
         </shape>
     </item>
 
-    <!-- Translucent Obsidian Navy (#D90E1324) canvas inset by 1dp -->
+    <!-- Translucent Obsidian Navy (#DC0E1324 ~86% opacity) canvas inset by 1.2dp -->
     <item
-        android:bottom="1dp"
-        android:left="1dp"
-        android:right="1dp"
-        android:top="1dp">
+        android:bottom="1.2dp"
+        android:left="1.2dp"
+        android:right="1.2dp"
+        android:top="1.2dp">
         <shape android:shape="rectangle">
-            <corners android:radius="21dp" />
+            <corners android:radius="18.8dp" />
             <solid android:color="#D90E1324" />
         </shape>
     </item>
 
-    <!-- Subtle top-edge white glass sheen -->
+    <!-- Subtle top-edge Pure White glass sheen (#26FFFFFF -> #00FFFFFF) -->
     <item
-        android:bottom="1dp"
-        android:left="1dp"
-        android:right="1dp"
-        android:top="1dp">
+        android:bottom="1.2dp"
+        android:left="1.2dp"
+        android:right="1.2dp"
+        android:top="1.2dp">
         <shape android:shape="rectangle">
-            <corners android:radius="21dp" />
+            <corners android:radius="18.8dp" />
             <gradient
                 android:angle="270"
-                android:startColor="#22FFFFFF"
+                android:startColor="#26FFFFFF"
                 android:centerColor="#08FFFFFF"
                 android:endColor="#00FFFFFF" />
         </shape>

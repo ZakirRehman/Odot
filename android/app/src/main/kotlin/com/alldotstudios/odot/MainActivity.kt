@@ -7,14 +7,17 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import com.alldotstudios.odot.alarm.TodoAlarmScheduler
 import com.alldotstudios.odot.live.OdotLiveNotificationService
 import com.alldotstudios.odot.tile.OdotVoiceTileService
@@ -38,9 +41,30 @@ class MainActivity : FlutterActivity() {
     private var pendingLiveProfileName: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        configureEdgeToEdgeSystemBars()
         super.onCreate(savedInstanceState)
         activeInstance = WeakReference(this)
+        TodoAlarmScheduler.reschedulePersistedAlarms(this)
         captureIncomingAssistantIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureEdgeToEdgeSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val attrs = window.attributes
+            attrs.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = attrs
+        }
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
     }
 
     override fun onDestroy() {
@@ -503,6 +527,7 @@ class MainActivity : FlutterActivity() {
         }
 
         fun markPendingTodoDone(context: Context, todoId: Int) {
+            TodoAlarmScheduler.cancelTodo(context, todoId)
             TodoAlarmScheduler.addPendingMarkDoneTodoId(context, todoId)
             activeInstance?.get()?.runOnUiThread {
                 activeInstance?.get()?.deliverTodoMarkDoneToFlutter(todoId)

@@ -71,11 +71,14 @@ class OdotGlassSurface extends StatelessWidget {
     final hasBlurAncestor = _GlassBlurScope.of(context);
     final caps = capabilities ?? const DeviceCapabilities.modern();
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
+    final effectiveBlurSigma = blurSigma <= 0
+        ? 0.0
+        : blurSigma.clamp(18.0, 22.0);
     final useLiveBlur = enableBlur &&
         caps.supportsLiveBlur &&
         !hasBlurAncestor &&
         !highContrast &&
-        blurSigma > 0;
+        effectiveBlurSigma > 0;
 
     final effectiveFillColors = useLiveBlur
         ? gradientColors
@@ -108,20 +111,22 @@ class OdotGlassSurface extends StatelessWidget {
       ),
     );
 
-    final Widget clipped = ClipRRect(
-      borderRadius: borderRadius,
-      child: useLiveBlur
-          ? BackdropFilter(
-              filter: ImageFilter.blur(
-                sigmaX: blurSigma,
-                sigmaY: blurSigma,
-              ),
-              child: _GlassBlurScope(
-                hasBlurAncestor: true,
-                child: surfaceBody,
-              ),
-            )
-          : surfaceBody,
+    final Widget clipped = RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: useLiveBlur
+            ? BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: effectiveBlurSigma,
+                  sigmaY: effectiveBlurSigma,
+                ),
+                child: _GlassBlurScope(
+                  hasBlurAncestor: true,
+                  child: surfaceBody,
+                ),
+              )
+            : surfaceBody,
+      ),
     );
 
     if (shadows == null || shadows!.isEmpty) {

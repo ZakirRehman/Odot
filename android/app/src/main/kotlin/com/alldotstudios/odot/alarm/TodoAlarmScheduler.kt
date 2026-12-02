@@ -6,15 +6,17 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import org.json.JSONObject
 import java.util.Calendar
 
 /**
- * Exact per-todo `AlarmManager` scheduler with `setAndAllowWhileIdle` fallback
- * and deterministic notification/request IDs (`todoId.hashCode()`).
+ * Exact per-todo `AlarmManager` scheduler with `setAndAllowWhileIdle` fallback,
+ * reboot persistence, and deterministic notification/request IDs (`todoId.hashCode()`).
  */
 object TodoAlarmScheduler {
     private const val PREFS_NAME = "odot_todo_alarm_prefs"
     private const val KEY_PENDING_MARK_DONE_IDS = "pending_mark_done_todo_ids"
+    private const val KEY_SCHEDULED_ALARMS_JSON = "scheduled_alarms_json"
 
     fun scheduleTodo(
         context: Context,
@@ -25,6 +27,15 @@ object TodoAlarmScheduler {
         minute: Int,
         formattedTime: String,
     ) {
+        persistScheduledTodo(
+            context = context,
+            todoId = todoId,
+            profileName = profileName,
+            todoTitle = todoTitle,
+            hour = hour,
+            minute = minute,
+            formattedTime = formattedTime,
+        )
         val triggerAtMillis = nextTriggerEpochMillis(hour, minute)
         scheduleAtMillis(
             context = context,
@@ -97,6 +108,7 @@ object TodoAlarmScheduler {
     }
 
     fun cancelTodo(context: Context, todoId: Int) {
+        removePersistedScheduledTodo(context, todoId)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pendingIntent = buildAlarmPendingIntent(
             context = context,
@@ -111,6 +123,77 @@ object TodoAlarmScheduler {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.cancel(notificationIdForTodo(todoId))
+    }
+
+    fun reschedulePersistedAlarms(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SCHEDULED_ALARMS_JSON, null) ?: return
+        val root = try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            return
+        }
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val todoId = key.toIntOrNull() ?: continue
+            val entry = root.optJSONObject(key) ?: continue
+            val hour = entry.optInt("hour", -1)
+            val minute = entry.optInt("minute", -1)
+            if (hour !in 0..23 || minute !in 0..59) continue
+            val profileName = entry.optString("profileName", "Personal").ifEmpty { "Personal" }
+            val todoTitle = entry.optString("todoTitle", "Todo").ifEmpty { "Todo" }
+            val formattedTime = entry.optString("formattedTime", "")
+            val triggerAtMillis = nextTriggerEpochMillis(hour, minute)
+            scheduleAtMillis(
+                context = context,
+                todoId = todoId,
+                profileName = profileName,
+                todoTitle = todoTitle,
+                formattedTime = formattedTime,
+                triggerAtMillis = triggerAtMillis,
+            )
+        }
+    }
+
+    private fun persistScheduledTodo(
+        context: Context,
+        todoId: Int,
+        profileName: String,
+        todoTitle: String,
+        hour: Int,
+        minute: Int,
+        formattedTime: String,
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val root = try {
+            JSONObject(prefs.getString(KEY_SCHEDULED_ALARMS_JSON, null) ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val entry = JSONObject().apply {
+            put("profileName", profileName)
+            put("todoTitle", todoTitle)
+            put("hour", hour)
+            put("minute", minute)
+            put("formattedTime", formattedTime)
+        }
+        root.put(todoId.toString(), entry)
+        prefs.edit().putString(KEY_SCHEDULED_ALARMS_JSON, root.toString()).apply()
+    }
+
+    private fun removePersistedScheduledTodo(context: Context, todoId: Int) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SCHEDULED_ALARMS_JSON, null) ?: return
+        val root = try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            return
+        }
+        if (root.has(todoId.toString())) {
+            root.remove(todoId.toString())
+            prefs.edit().putString(KEY_SCHEDULED_ALARMS_JSON, root.toString()).apply()
+        }
     }
 
     fun cancelTodos(context: Context, todoIds: List<Int>) {

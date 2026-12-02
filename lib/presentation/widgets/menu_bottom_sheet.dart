@@ -361,7 +361,7 @@ class _OdotMenuSheetState extends ConsumerState<OdotMenuSheet> {
         constraints: BoxConstraints(maxHeight: maxSheetHeight),
         child: OdotGlassSurface(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-          blurSigma: 24,
+          blurSigma: 22,
           borderWidth: 1.2,
           capabilities: caps,
           baseTint: theme.sheetBackgroundTint,
