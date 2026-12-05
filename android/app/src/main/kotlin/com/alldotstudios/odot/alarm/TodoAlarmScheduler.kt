@@ -73,7 +73,7 @@ object TodoAlarmScheduler {
         formattedTime: String,
         triggerAtMillis: Long,
     ) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pendingIntent = buildAlarmPendingIntent(
             context = context,
             todoId = todoId,
@@ -98,36 +98,48 @@ object TodoAlarmScheduler {
                     pendingIntent,
                 )
             }
-        } catch (_: SecurityException) {
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                triggerAtMillis,
-                pendingIntent,
-            )
+        } catch (_: Throwable) {
+            try {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent,
+                )
+            } catch (_: Throwable) {
+                // Ignore OEM alarm quota/permission restrictions.
+            }
         }
     }
 
     fun cancelTodo(context: Context, todoId: Int) {
         removePersistedScheduledTodo(context, todoId)
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pendingIntent = buildAlarmPendingIntent(
-            context = context,
-            todoId = todoId,
-            profileName = "",
-            todoTitle = "",
-            formattedTime = "",
-        )
-        alarmManager.cancel(pendingIntent)
-        pendingIntent.cancel()
+        try {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            val pendingIntent = buildAlarmPendingIntent(
+                context = context,
+                todoId = todoId,
+                profileName = "",
+                todoTitle = "",
+                formattedTime = "",
+            )
+            alarmManager?.cancel(pendingIntent)
+            pendingIntent.cancel()
 
-        val notificationManager =
-            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.cancel(notificationIdForTodo(todoId))
+            val notificationManager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            notificationManager?.cancel(notificationIdForTodo(todoId))
+        } catch (_: Throwable) {
+            // Ignore cleanup errors on restricted OEM states.
+        }
     }
 
     fun reschedulePersistedAlarms(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_SCHEDULED_ALARMS_JSON, null) ?: return
+        val raw = try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.getString(KEY_SCHEDULED_ALARMS_JSON, null)
+        } catch (_: Throwable) {
+            null
+        } ?: return
         val root = try {
             JSONObject(raw)
         } catch (_: Exception) {
@@ -165,34 +177,42 @@ object TodoAlarmScheduler {
         minute: Int,
         formattedTime: String,
     ) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val root = try {
-            JSONObject(prefs.getString(KEY_SCHEDULED_ALARMS_JSON, null) ?: "{}")
-        } catch (_: Exception) {
-            JSONObject()
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val root = try {
+                JSONObject(prefs.getString(KEY_SCHEDULED_ALARMS_JSON, null) ?: "{}")
+            } catch (_: Exception) {
+                JSONObject()
+            }
+            val entry = JSONObject().apply {
+                put("profileName", profileName)
+                put("todoTitle", todoTitle)
+                put("hour", hour)
+                put("minute", minute)
+                put("formattedTime", formattedTime)
+            }
+            root.put(todoId.toString(), entry)
+            prefs.edit().putString(KEY_SCHEDULED_ALARMS_JSON, root.toString()).apply()
+        } catch (_: Throwable) {
+            // Ignore SharedPreferences access errors in locked/Direct Boot state.
         }
-        val entry = JSONObject().apply {
-            put("profileName", profileName)
-            put("todoTitle", todoTitle)
-            put("hour", hour)
-            put("minute", minute)
-            put("formattedTime", formattedTime)
-        }
-        root.put(todoId.toString(), entry)
-        prefs.edit().putString(KEY_SCHEDULED_ALARMS_JSON, root.toString()).apply()
     }
 
     private fun removePersistedScheduledTodo(context: Context, todoId: Int) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_SCHEDULED_ALARMS_JSON, null) ?: return
-        val root = try {
-            JSONObject(raw)
-        } catch (_: Exception) {
-            return
-        }
-        if (root.has(todoId.toString())) {
-            root.remove(todoId.toString())
-            prefs.edit().putString(KEY_SCHEDULED_ALARMS_JSON, root.toString()).apply()
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_SCHEDULED_ALARMS_JSON, null) ?: return
+            val root = try {
+                JSONObject(raw)
+            } catch (_: Exception) {
+                return
+            }
+            if (root.has(todoId.toString())) {
+                root.remove(todoId.toString())
+                prefs.edit().putString(KEY_SCHEDULED_ALARMS_JSON, root.toString()).apply()
+            }
+        } catch (_: Throwable) {
+            // Ignore SharedPreferences access errors in locked/Direct Boot state.
         }
     }
 
@@ -205,28 +225,40 @@ object TodoAlarmScheduler {
     fun notificationIdForTodo(todoId: Int): Int = todoId.hashCode()
 
     fun addPendingMarkDoneTodoId(context: Context, todoId: Int) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val current = prefs.getStringSet(KEY_PENDING_MARK_DONE_IDS, emptySet())
-            ?.toMutableSet() ?: mutableSetOf()
-        current.add(todoId.toString())
-        prefs.edit().putStringSet(KEY_PENDING_MARK_DONE_IDS, current).apply()
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val current = prefs.getStringSet(KEY_PENDING_MARK_DONE_IDS, emptySet())
+                ?.toMutableSet() ?: mutableSetOf()
+            current.add(todoId.toString())
+            prefs.edit().putStringSet(KEY_PENDING_MARK_DONE_IDS, current).apply()
+        } catch (_: Throwable) {
+            // Ignore SharedPreferences access errors.
+        }
     }
 
     fun removePendingMarkDoneTodoId(context: Context, todoId: Int) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val current = prefs.getStringSet(KEY_PENDING_MARK_DONE_IDS, emptySet())
-            ?.toMutableSet() ?: return
-        if (current.remove(todoId.toString())) {
-            prefs.edit().putStringSet(KEY_PENDING_MARK_DONE_IDS, current).apply()
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val current = prefs.getStringSet(KEY_PENDING_MARK_DONE_IDS, emptySet())
+                ?.toMutableSet() ?: return
+            if (current.remove(todoId.toString())) {
+                prefs.edit().putStringSet(KEY_PENDING_MARK_DONE_IDS, current).apply()
+            }
+        } catch (_: Throwable) {
+            // Ignore SharedPreferences access errors.
         }
     }
 
     fun consumePendingMarkDoneTodoIds(context: Context): List<Int> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getStringSet(KEY_PENDING_MARK_DONE_IDS, emptySet()) ?: emptySet()
-        if (raw.isEmpty()) return emptyList()
-        prefs.edit().remove(KEY_PENDING_MARK_DONE_IDS).apply()
-        return raw.mapNotNull { it.toIntOrNull() }
+        return try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val raw = prefs.getStringSet(KEY_PENDING_MARK_DONE_IDS, emptySet()) ?: emptySet()
+            if (raw.isEmpty()) return emptyList()
+            prefs.edit().remove(KEY_PENDING_MARK_DONE_IDS).apply()
+            raw.mapNotNull { it.toIntOrNull() }
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     private fun nextTriggerEpochMillis(hour: Int, minute: Int): Long {

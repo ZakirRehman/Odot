@@ -8,8 +8,9 @@
 
     <application
         android:label="odot"
-        android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:name=".OdotApplication"
+        android:icon="@mipmap/ic_launcher"
+        android:extractNativeLibs="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -42,6 +43,12 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+        <activity
+            android:name=".CrashActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Black.NoTitleBar" />
         <service
             android:name=".tile.OdotVoiceTileService"
             android:exported="true"
@@ -67,7 +74,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Displays the user's pinned live note card on the Lock Screen and Notification Center." />
+                android:value="User-pinned live task checklist notification" />
         </service>
         <receiver
             android:name=".live.OdotLiveActionReceiver"

@@ -3,6 +3,7 @@ package com.alldotstudios.odot.live
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.alldotstudios.odot.MainActivity
 import com.alldotstudios.odot.widget.OdotNoteWidgetProvider
 import es.antonborri.home_widget.HomeWidgetPlugin
@@ -13,16 +14,20 @@ import es.antonborri.home_widget.HomeWidgetPlugin
  */
 class OdotLiveActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != ACTION_STOP_LIVE) return
+        try {
+            if (intent?.action != ACTION_STOP_LIVE) return
 
-        OdotLiveNotificationService.end(context)
+            OdotLiveNotificationService.end(context)
 
-        val widgetPrefs = HomeWidgetPlugin.getData(context).edit()
-        widgetPrefs.putBoolean("isLive", false)
-        widgetPrefs.apply()
-        OdotNoteWidgetProvider.refreshAllWidgets(context)
+            val widgetPrefs = HomeWidgetPlugin.getData(context).edit()
+            widgetPrefs.putBoolean("isLive", false)
+            widgetPrefs.apply()
+            OdotNoteWidgetProvider.refreshAllWidgets(context)
 
-        MainActivity.markPendingStopLive(context)
+            MainActivity.markPendingStopLive(context)
+        } catch (t: Throwable) {
+            Log.e("ODOT_SAFE", "OdotLiveActionReceiver guard caught error", t)
+        }
     }
 
     companion object {

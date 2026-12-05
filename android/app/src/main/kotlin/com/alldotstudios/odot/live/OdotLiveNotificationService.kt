@@ -11,8 +11,10 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.alldotstudios.odot.MainActivity
 import com.alldotstudios.odot.R
 
@@ -25,38 +27,50 @@ class OdotLiveNotificationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_END_LIVE -> {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                manager.cancel(NOTIFICATION_ID)
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            else -> {
-                val noteText = intent?.getStringExtra(EXTRA_NOTE_TEXT)?.trim().orEmpty()
-                val profileName = intent?.getStringExtra(EXTRA_PROFILE_NAME).orEmpty().ifEmpty { "Personal" }
-                if (noteText.isEmpty()) {
+        try {
+            when (intent?.action) {
+                ACTION_END_LIVE -> {
                     stopForeground(STOP_FOREGROUND_REMOVE)
+                    val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    manager?.cancel(NOTIFICATION_ID)
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                val notification = buildLiveNotification(noteText, profileName)
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        startForeground(
-                            NOTIFICATION_ID,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                        )
-                    } else {
-                        startForeground(NOTIFICATION_ID, notification)
+                else -> {
+                    val noteText = intent?.getStringExtra(EXTRA_NOTE_TEXT)?.trim().orEmpty()
+                    val profileName = intent?.getStringExtra(EXTRA_PROFILE_NAME).orEmpty().ifEmpty { "Personal" }
+                    if (noteText.isEmpty()) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                        return START_NOT_STICKY
                     }
-                } catch (_: Exception) {
-                    val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    manager.notify(NOTIFICATION_ID, notification)
+                    val notification = buildLiveNotification(noteText, profileName)
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            startForeground(
+                                NOTIFICATION_ID,
+                                notification,
+                                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                            )
+                        } else {
+                            startForeground(NOTIFICATION_ID, notification)
+                        }
+                    } catch (t: Throwable) {
+                        Log.e("ODOT_SAFE", "OdotLiveNotificationService startForeground fallback", t)
+                        try {
+                            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                            manager?.notify(NOTIFICATION_ID, notification)
+                        } catch (notifyError: Throwable) {
+                            Log.e("ODOT_SAFE", "OdotLiveNotificationService notify fallback failed", notifyError)
+                        }
+                        stopSelf()
+                    }
                 }
             }
+        } catch (t: Throwable) {
+            Log.e("ODOT_SAFE", "OdotLiveNotificationService onStartCommand guard caught error", t)
+            stopSelf()
+            return START_NOT_STICKY
         }
         return START_STICKY
     }
@@ -102,15 +116,20 @@ class OdotLiveNotificationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val remoteViews = RemoteViews(packageName, R.layout.notification_odot_live).apply {
-            setTextViewText(R.id.live_notif_profile, profileName)
-            setTextViewText(R.id.live_notif_text, noteText)
-            setOnClickPendingIntent(R.id.live_notif_root, openPending)
-            setOnClickPendingIntent(R.id.live_notif_voice_button, voicePending)
+        val remoteViews = try {
+            RemoteViews(packageName, R.layout.notification_odot_live).apply {
+                setTextViewText(R.id.live_notif_profile, profileName)
+                setTextViewText(R.id.live_notif_text, noteText)
+                setOnClickPendingIntent(R.id.live_notif_root, openPending)
+                setOnClickPendingIntent(R.id.live_notif_voice_button, voicePending)
+            }
+        } catch (t: Throwable) {
+            Log.e("ODOT_SAFE", "OdotLiveNotificationService RemoteViews fallback", t)
+            null
         }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_odot_notification)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(resolveNotificationSmallIcon(this))
             .setContentTitle("$profileName • LIVE")
             .setContentText(noteText)
             .setOngoing(true)
@@ -119,18 +138,23 @@ class OdotLiveNotificationService : Service() {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openPending)
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(remoteViews)
-            .setCustomBigContentView(remoteViews)
             .addAction(0, "Edit Note", openPending)
             .addAction(0, "Voice Update", voicePending)
             .addAction(0, "Stop Live", stopPending)
-            .build()
+
+        if (remoteViews != null) {
+            builder
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(remoteViews)
+                .setCustomBigContentView(remoteViews)
+        }
+
+        return builder.build()
     }
 
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             if (manager.getNotificationChannel(CHANNEL_ID) != null) return
 
             val channel = NotificationChannel(
@@ -156,26 +180,46 @@ class OdotLiveNotificationService : Service() {
         const val EXTRA_NOTE_TEXT = "extra_note_text"
         const val EXTRA_PROFILE_NAME = "extra_profile_name"
 
-        fun startOrUpdate(context: Context, noteText: String, profileName: String) {
-            val intent = Intent(context, OdotLiveNotificationService::class.java).apply {
-                action = ACTION_START_OR_UPDATE
-                putExtra(EXTRA_NOTE_TEXT, noteText)
-                putExtra(EXTRA_PROFILE_NAME, profileName)
+        internal fun resolveNotificationSmallIcon(context: Context): Int {
+            return try {
+                if (ContextCompat.getDrawable(context, R.drawable.ic_odot_notification) != null) {
+                    R.drawable.ic_odot_notification
+                } else {
+                    R.mipmap.ic_launcher
+                }
+            } catch (_: Throwable) {
+                R.mipmap.ic_launcher
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+        }
+
+        fun startOrUpdate(context: Context, noteText: String, profileName: String) {
+            try {
+                val intent = Intent(context, OdotLiveNotificationService::class.java).apply {
+                    action = ACTION_START_OR_UPDATE
+                    putExtra(EXTRA_NOTE_TEXT, noteText)
+                    putExtra(EXTRA_PROFILE_NAME, profileName)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (t: Throwable) {
+                Log.e("ODOT_SAFE", "OdotLiveNotificationService startOrUpdate guard caught error", t)
             }
         }
 
         fun end(context: Context) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.cancel(NOTIFICATION_ID)
-            val intent = Intent(context, OdotLiveNotificationService::class.java).apply {
-                action = ACTION_END_LIVE
+            try {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                manager?.cancel(NOTIFICATION_ID)
+                val intent = Intent(context, OdotLiveNotificationService::class.java).apply {
+                    action = ACTION_END_LIVE
+                }
+                context.stopService(intent)
+            } catch (t: Throwable) {
+                Log.e("ODOT_SAFE", "OdotLiveNotificationService end guard caught error", t)
             }
-            context.stopService(intent)
         }
     }
 }

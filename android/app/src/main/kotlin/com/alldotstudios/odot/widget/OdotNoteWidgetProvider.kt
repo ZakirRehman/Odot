@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import com.alldotstudios.odot.MainActivity
@@ -27,8 +28,12 @@ class OdotNoteWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        for (appWidgetId in appWidgetIds) {
-            updateAppWidget(context, appWidgetManager, appWidgetId)
+        try {
+            for (appWidgetId in appWidgetIds) {
+                updateAppWidget(context, appWidgetManager, appWidgetId)
+            }
+        } catch (t: Throwable) {
+            Log.e("ODOT_SAFE", "OdotNoteWidgetProvider onUpdate guard caught error", t)
         }
     }
 
@@ -37,20 +42,24 @@ class OdotNoteWidgetProvider : AppWidgetProvider() {
         private const val REQUEST_CODE_VOICE = 402
 
         fun refreshAllWidgets(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val component = ComponentName(context, OdotNoteWidgetProvider::class.java)
-            val ids = manager.getAppWidgetIds(component)
-            if (ids.isEmpty()) return
+            try {
+                val manager = AppWidgetManager.getInstance(context)
+                val component = ComponentName(context, OdotNoteWidgetProvider::class.java)
+                val ids = manager.getAppWidgetIds(component)
+                if (ids.isEmpty()) return
 
-            for (id in ids) {
-                updateAppWidget(context, manager, id)
-            }
+                for (id in ids) {
+                    updateAppWidget(context, manager, id)
+                }
 
-            val updateIntent = Intent(context, OdotNoteWidgetProvider::class.java).apply {
-                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                val updateIntent = Intent(context, OdotNoteWidgetProvider::class.java).apply {
+                    action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                }
+                context.sendBroadcast(updateIntent)
+            } catch (t: Throwable) {
+                Log.e("ODOT_SAFE", "OdotNoteWidgetProvider refreshAllWidgets guard caught error", t)
             }
-            context.sendBroadcast(updateIntent)
         }
 
         internal fun updateAppWidget(

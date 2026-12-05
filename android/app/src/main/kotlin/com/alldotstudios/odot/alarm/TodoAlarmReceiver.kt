@@ -11,10 +11,12 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import com.alldotstudios.odot.MainActivity
 import com.alldotstudios.odot.R
+import com.alldotstudios.odot.live.OdotLiveNotificationService
 
 /**
  * Receives scheduled todo alarms from `AlarmManager` and notification quick
@@ -23,44 +25,48 @@ import com.alldotstudios.odot.R
  */
 class TodoAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        val action = intent?.action ?: return
-        val todoId = intent.getIntExtra(EXTRA_TODO_ID, -1)
-        if (todoId < 0) return
+        try {
+            val action = intent?.action ?: return
+            val todoId = intent.getIntExtra(EXTRA_TODO_ID, -1)
+            if (todoId < 0) return
 
-        val profileName = intent.getStringExtra(EXTRA_PROFILE_NAME).orEmpty().ifEmpty { "Personal" }
-        val todoTitle = intent.getStringExtra(EXTRA_TODO_TITLE).orEmpty().ifEmpty { "Todo" }
-        val formattedTime = intent.getStringExtra(EXTRA_FORMATTED_TIME).orEmpty()
-        val notificationId = TodoAlarmScheduler.notificationIdForTodo(todoId)
+            val profileName = intent.getStringExtra(EXTRA_PROFILE_NAME).orEmpty().ifEmpty { "Personal" }
+            val todoTitle = intent.getStringExtra(EXTRA_TODO_TITLE).orEmpty().ifEmpty { "Todo" }
+            val formattedTime = intent.getStringExtra(EXTRA_FORMATTED_TIME).orEmpty()
+            val notificationId = TodoAlarmScheduler.notificationIdForTodo(todoId)
 
-        when (action) {
-            ACTION_FIRE_TODO_ALARM -> {
-                postTodoAlarmNotification(
-                    context = context,
-                    todoId = todoId,
-                    notificationId = notificationId,
-                    profileName = profileName,
-                    todoTitle = todoTitle,
-                    formattedTime = formattedTime,
-                )
+            when (action) {
+                ACTION_FIRE_TODO_ALARM -> {
+                    postTodoAlarmNotification(
+                        context = context,
+                        todoId = todoId,
+                        notificationId = notificationId,
+                        profileName = profileName,
+                        todoTitle = todoTitle,
+                        formattedTime = formattedTime,
+                    )
+                }
+                ACTION_MARK_DONE -> {
+                    val manager =
+                        context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    manager?.cancel(notificationId)
+                    MainActivity.markPendingTodoDone(context, todoId)
+                }
+                ACTION_SNOOZE_10M -> {
+                    val manager =
+                        context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    manager?.cancel(notificationId)
+                    TodoAlarmScheduler.scheduleSnooze10m(
+                        context = context,
+                        todoId = todoId,
+                        profileName = profileName,
+                        todoTitle = todoTitle,
+                        formattedTime = "Snoozed 10m",
+                    )
+                }
             }
-            ACTION_MARK_DONE -> {
-                val manager =
-                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                manager.cancel(notificationId)
-                MainActivity.markPendingTodoDone(context, todoId)
-            }
-            ACTION_SNOOZE_10M -> {
-                val manager =
-                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                manager.cancel(notificationId)
-                TodoAlarmScheduler.scheduleSnooze10m(
-                    context = context,
-                    todoId = todoId,
-                    profileName = profileName,
-                    todoTitle = todoTitle,
-                    formattedTime = "Snoozed 10m",
-                )
-            }
+        } catch (t: Throwable) {
+            Log.e("ODOT_SAFE", "TodoAlarmReceiver guard caught error", t)
         }
     }
 
@@ -73,7 +79,7 @@ class TodoAlarmReceiver : BroadcastReceiver() {
         formattedTime: String,
     ) {
         val manager =
-            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         ensureTodoAlarmChannel(manager)
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -115,17 +121,22 @@ class TodoAlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val remoteViews = RemoteViews(context.packageName, R.layout.notification_odot_todo).apply {
-            setTextViewText(R.id.todo_notif_profile, profileName)
-            setTextViewText(R.id.todo_notif_title, todoTitle)
-            setTextViewText(R.id.todo_notif_time, formattedTime)
-            setOnClickPendingIntent(R.id.todo_notif_root, openPending)
+        val remoteViews = try {
+            RemoteViews(context.packageName, R.layout.notification_odot_todo).apply {
+                setTextViewText(R.id.todo_notif_profile, profileName)
+                setTextViewText(R.id.todo_notif_title, todoTitle)
+                setTextViewText(R.id.todo_notif_time, formattedTime)
+                setOnClickPendingIntent(R.id.todo_notif_root, openPending)
+            }
+        } catch (t: Throwable) {
+            Log.e("ODOT_SAFE", "TodoAlarmReceiver RemoteViews fallback", t)
+            null
         }
 
         val bodyText = if (formattedTime.isEmpty()) todoTitle else "$todoTitle • $formattedTime"
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_odot_notification)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(OdotLiveNotificationService.resolveNotificationSmallIcon(context))
             .setContentTitle("● $profileName")
             .setContentText(bodyText)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -134,14 +145,17 @@ class TodoAlarmReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setContentIntent(openPending)
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(remoteViews)
-            .setCustomBigContentView(remoteViews)
             .addAction(0, "Mark Done", markDonePending)
             .addAction(0, "Snooze 10m", snoozePending)
-            .build()
 
-        manager.notify(notificationId, notification)
+        if (remoteViews != null) {
+            builder
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(remoteViews)
+                .setCustomBigContentView(remoteViews)
+        }
+
+        manager.notify(notificationId, builder.build())
     }
 
     private fun ensureTodoAlarmChannel(manager: NotificationManager) {
